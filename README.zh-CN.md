@@ -22,14 +22,29 @@
 
 ---
 
-## 全系列反重力客户端兼容
+## 全系列反重力客户端兼容与适配版本
 
-| 反重力产品 | 自动发现的数据目录 | 生命周期 Hooks | 常驻 Rules | 交互式 Skill 与 CLI |
-| :--- | :--- | :---: | :---: | :---: |
-| **Antigravity 2.0 桌面端** | `~/.gemini/antigravity/` | 支持 | 支持 | 支持 |
-| **Antigravity CLI (`agy`)** | `~/.gemini/antigravity-cli/` | 支持 | 支持 | 支持 |
-| **Antigravity IDE** | `~/.gemini/antigravity-ide/` | 支持 | 支持 | 支持 |
-| **自定义 / 工作区** | `ANTIGRAVITY_DATA_DIR` / `.agents/` | 支持 | 支持 | 支持 |
+| 反重力产品 | 已验证 / 适配版本 | 自动发现的数据目录 | 生命周期 Hooks | 常驻 Rules | 交互式 Skill 与 CLI |
+| :--- | :--- | :--- | :---: | :---: | :---: |
+| **Antigravity 2.0 桌面端** | 已在 **`v2.40.0`** 实测通过（适配支持原生 `plugin.json` / `hooks.json` 的 `v2.x` 版本） | `~/.gemini/antigravity/` | 支持 | 支持 | 支持 |
+| **Antigravity CLI (`agy`)** | 适配 **`v1.5.x`**（如 `1.5.11`–`1.5.30`）及使用 `~/.gemini/config/plugins/` 的后续版本 | `~/.gemini/antigravity-cli/` | 支持 | 支持 | 支持 |
+| **Antigravity IDE** | 适配使用 `~/.gemini/antigravity-ide/` 及标准自定义插件目录的版本 | `~/.gemini/antigravity-ide/` | 支持 | 支持 | 支持 |
+| **自定义 / 工作区** | 支持 `.agents/plugins/` 或 `ANTIGRAVITY_DATA_DIR` 的任意版本 | `ANTIGRAVITY_DATA_DIR` / `.agents/` | 支持 | 支持 | 支持 |
+
+* **支持系统**：**Windows 10/11**、**macOS**、**Linux**（已在 GitHub Actions 三平台 + Node.js `22` / `24` 全量 CI 通过）。
+* **运行环境**：Hooks 与 CLI 需要 **Node.js `>= 18`**（未装 Node.js 时常驻规则与 Skill 依然会自动加载生效）。
+
+### Issue #1641 版本状态追踪与后续更新说明
+
+| Antigravity 版本 | Issue #1641（`LogProgress` `O_TRUNC` 全量覆写）状态 | 使用建议 |
+| :--- | :--- | :--- |
+| **桌面端 / `language_server` `<= 2.40.0`**<br>**CLI `1.5.11` – `1.5.30`** | **确认受影响** | 保持 Disk Shield 开启（`guard` 或 `strict` 模式）。 |
+| **未来新版本（`> 2.40.0`）** | **待官方确认（`unverified`）** | 升级后先用 `disk-shield check-bug` 与 `disk-shield watch` 实测确认是否已修复，再决定是否调低拦截级别。 |
+
+> **关于后续反重力软件版本更新的维护说明**：
+> - 随着 Google Antigravity 持续迭代，未来版本可能会调整 `LogProgress` 日志机制、插件/Hook 协议字段或本地目录结构。本仓库会随官方新版本持续跟进适配（版本判定规则位于 `scripts/lib/scanner.mjs` 的 `classifyIssue1641Version`，后续官方修复后可在此同步更新）。
+> - 即使未来官方彻底修复了 Issue #1641，本插件提供的 SQLite `.db-wal` 监控、Windows `wpndatabase.db-wal` 加固、`brain/` 空间清理与 `disk-shield io` 真假写盘甄别等功能仍然长期有用。
+> - **如何更新插件**：重新运行一次上方的一键安装脚本（或执行 `git -C ~/.gemini/config/plugins/antigravity-disk-shield pull --ff-only`）即可升级到最新适配版；如果遇到新版本路径或协议变更，欢迎提 Issue 或 PR！
 
 ---
 

@@ -22,16 +22,29 @@ Recent Antigravity builds (up to and including `v2.40.0` / CLI `1.5.30`, tracked
 
 ---
 
-## Universal Compatibility
+## Universal Compatibility & Supported Versions
 
-| Antigravity Product | Auto-Discovered Data Root | Hooks | Always-On Rules | Interactive Skill & CLI |
-| :--- | :--- | :---: | :---: | :---: |
-| **Antigravity 2.0 (Desktop)** | `~/.gemini/antigravity/` | Yes | Yes | Yes |
-| **Antigravity CLI (`agy`)** | `~/.gemini/antigravity-cli/` | Yes | Yes | Yes |
-| **Antigravity IDE** | `~/.gemini/antigravity-ide/` | Yes | Yes | Yes |
-| **Custom / Workspace** | `ANTIGRAVITY_DATA_DIR` / `.agents/` | Yes | Yes | Yes |
+| Antigravity Product | Tested / Supported Versions | Auto-Discovered Data Root | Hooks | Always-On Rules | Interactive Skill & CLI |
+| :--- | :--- | :--- | :---: | :---: | :---: |
+| **Antigravity 2.0 (Desktop)** | Verified on **`v2.40.0`** (compatible with `v2.x` supporting native `plugin.json` / `hooks.json`) | `~/.gemini/antigravity/` | Yes | Yes | Yes |
+| **Antigravity CLI (`agy`)** | Compatible with **`v1.5.x`** (e.g. `1.5.11`–`1.5.30`) and newer builds using `~/.gemini/config/plugins/` | `~/.gemini/antigravity-cli/` | Yes | Yes | Yes |
+| **Antigravity IDE** | Compatible with builds using `~/.gemini/antigravity-ide/` & standard customization roots | `~/.gemini/antigravity-ide/` | Yes | Yes | Yes |
+| **Custom / Workspace** | Any version supporting `.agents/plugins/` or `ANTIGRAVITY_DATA_DIR` | `ANTIGRAVITY_DATA_DIR` / `.agents/` | Yes | Yes | Yes |
 
-Supported OSes: **Windows 10/11**, **macOS**, **Linux** (requires Node.js 18+ for hooks/CLI; rules and skill still load even without Node.js).
+* **Supported OSes**: **Windows 10/11**, **macOS**, **Linux** (CI verified across all 3 platforms on Node.js `22` & `24`).
+* **Runtime**: **Node.js `>= 18`** for hooks & CLI (always-on rules and the skill still load even without Node.js).
+
+### Upstream Issue #1641 Tracking & Future Antigravity Updates
+
+| Antigravity Version | Issue #1641 (`LogProgress` `O_TRUNC`) Status | Recommendation |
+| :--- | :--- | :--- |
+| **Desktop / `language_server` `<= 2.40.0`**<br>**CLI `1.5.11` – `1.5.30`** | **Affected** | Keep Disk Shield enabled (`guard` or `strict` mode). |
+| **Future Releases (`> 2.40.0`)** | **Unverified until officially confirmed** | Run `disk-shield check-bug` and `disk-shield watch` to verify empirically before turning off `PreToolUse` guards. |
+
+> **Note on Future Antigravity Updates**:
+> - Because Antigravity evolves rapidly, future releases may change `LogProgress` behavior, plugin manifest/hook schemas, or local directory layouts. This repository will track new Antigravity releases and update compatibility rules accordingly (version thresholds live in `scripts/lib/scanner.mjs` -> `classifyIssue1641Version`).
+> - Even after Google officially patches Issue #1641, Disk Shield's SQLite `.db-wal` watchdog, Windows `wpndatabase.db-wal` hardening, `brain/` storage auditing/cleanup, and `disk-shield io` diagnostics remain useful.
+> - **Updating the plugin**: Re-run the one-line installer (or `git -C ~/.gemini/config/plugins/antigravity-disk-shield pull --ff-only`). If a future Antigravity update introduces a new path or breaking hook change, please open an Issue or PR!
 
 ---
 
