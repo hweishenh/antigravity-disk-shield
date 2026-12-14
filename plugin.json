@@ -1,0 +1,21 @@
+{
+  "name": "antigravity-disk-shield",
+  "displayName": "Disk Shield",
+  "version": "1.0.0",
+  "description": "Universal SSD wear and write-amplification protection for Antigravity Desktop, IDE, and CLI: guards noisy background commands, watches task-*.log and SQLite WAL bloat, and audits disk health across Windows, macOS, and Linux.",
+  "logo": "assets/logo.svg",
+  "author": {
+    "name": "Wang Shuo",
+    "url": "https://github.com/hweishenh"
+  },
+  "homepage": "https://github.com/hweishenh/antigravity-disk-shield",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/hweishenh/antigravity-disk-shield"
+  },
+  "suggestedPrompts": [
+    "Run a full Disk Shield doctor audit on my Antigravity setup and SSD risk factors",
+    "Check for bloated task-*.log files, SQLite WAL churn, or stale brain storage",
+    "Preview safe Disk Shield cleanup candidates without deleting active conversations"
+  ]
+}

@@ -1,0 +1,108 @@
+# Antigravity Disk Shield（反重力固态硬盘护盾）
+
+[English README](./README.md)
+
+**通用、零外部依赖的 Google Antigravity 全家桶 SSD 写入放大防护与诊断插件** —— 全面兼容 **Antigravity 2.0 桌面端**、**Antigravity IDE** 与 **Antigravity CLI（`agy`）**，跨平台支持 **Windows、macOS 与 Linux**。
+
+---
+
+## 为什么需要这个插件？
+
+在近期 Antigravity 版本中（含 `v2.40.0` / CLI `1.5.30`，详见 `google-antigravity/antigravity-cli` Issue #1641），存在四类容易加速损耗固态硬盘（SSD）TBW 寿命的真实问题：
+
+1. **后台任务日志二次方写入放大（$O(T^2)$）**：后台命令产生输出时，`language_server` 将进度写入 `.system_generated/tasks/task-*.log`，但采用了 **`O_TRUNC` 截断并从第 0 字节全量覆写**而非增量追加（`O_APPEND`）。一个 5 MB 的日志若每秒新增一行，1 小时即可产生 **~17.6 GB** 的无效写入。
+2. **SQLite WAL 高频刷盘（`conversations/*.db-wal`）**：超长会话流式输出持续标脏 B-tree 页并刷新 WAL。
+3. **Windows 系统通知写入放大（`wpndatabase.db-wal`）**：高频桌面 Toast 通知会触发 `WpnUserService` 反复重写通知数据库 WAL。
+4. **缓存冗余与内存换页陷阱**：`brain/` 下滞留的大型下载/临时解压文件，以及 16 GB 等中小内存机器上误用内存盘（RAM Disk）反而加剧 `pagefile.sys` 换页写盘。
+
+**Antigravity Disk Shield** 采用**纯零依赖 Node.js（>= 18）**原生实现，在 Windows `cmd /c` 与 macOS/Linux `sh -c` 下行为完全一致（避开 Windows 上 `python3` 微软商店空壳 9009 报错与跨平台脚本分裂问题），真正做到全平台、全反重力客户端开箱即用。
+
+---
+
+## 全系列反重力客户端兼容
+
+| 反重力产品 | 自动发现的数据目录 | 生命周期 Hooks | 常驻 Rules | 交互式 Skill 与 CLI |
+| :--- | :--- | :---: | :---: | :---: |
+| **Antigravity 2.0 桌面端** | `~/.gemini/antigravity/` | 支持 | 支持 | 支持 |
+| **Antigravity CLI (`agy`)** | `~/.gemini/antigravity-cli/` | 支持 | 支持 | 支持 |
+| **Antigravity IDE** | `~/.gemini/antigravity-ide/` | 支持 | 支持 | 支持 |
+| **自定义 / 工作区** | `ANTIGRAVITY_DATA_DIR` / `.agents/` | 支持 | 支持 | 支持 |
+
+---
+
+## 四层原创纵深防护
+
+1. **`PreToolUse` 智能拦截与自动限流（`scripts/hook-pre-tool.mjs`）**
+   - 同时识别 PowerShell、`cmd` 与 Bash/Zsh 语法，精准区分已限流/已重定向的安全命令（零误报）。
+   - 自动拦截未重定向的后台守护进程（`IsDaemon=true`）与高刷屏监听命令（`npm run dev`、`vite`、`tail -f`、`docker logs -f`、`Get-Content -Wait`、`ping -t` 等）。
+   - **智能自动重写（`overwrite`）**：对无边界的独立 `rg` 搜索自动补全 `--max-columns 300 --max-columns-preview --max-filesize 2M`，无感防爆盘。
+   - 任何命令末尾加 `# disk-shield: allow` 即可单次放行。
+2. **零写入防抖看门狗（`scripts/hook-watchdog.mjs`）**
+   - 挂载 `SessionStart` 与按频次防抖的 `PreInvocation`。
+   - **健康轮次 0 字节写入**：未触发告警时绝不写状态文件，绝不让“护盘插件自己写爆硬盘”。
+   - 实时监测 `task-*.log` 体积并估算 `O_TRUNC` 每小时写入放大（`GB/hr`），同时监控 `.db-wal` 与 Windows `wpndatabase.db-wal`。
+3. **超轻量常驻规则（`rules/AGENTS.md`）**
+   - 不足 2 KB 的精简规范，开启插件自动生效，引导 Agent 养成低写入放大习惯。
+4. **交互式诊断 Skill 与 CLI 工具箱（`skills/disk-shield/SKILL.md`、`scripts/disk-shield.mjs`）**
+   - `doctor`：全客户端健康体检 + 识别单盘多分区（提醒 C/D/E 同盘迁移无效）+ 识别内存压力（提醒 ≤16 GB 机器勿用内存盘）+ TRIM 与 Windows 通知状态检测。
+   - `watch`：实时监控日志/WAL 增长并估算 `GB/hr`。
+   - `clean`：默认仅预览（dry-run），支持清理陈旧任务日志及可选的大型非活跃下载/暂存目录，**代码级硬保护绝不触碰 `conversations/*.db*` 数据库**。
+   - `check-bug`：检测当前版本是否受 Issue #1641 影响。
+   - `harden`：按 Windows / macOS / Linux 输出针对性系统加固与 SMART TBW 自查命令。
+   - `config`：自由切换策略模式（`guard` / `strict` / `audit` / `off`）。
+
+---
+
+## 一键安装（所有反重力软件通用）
+
+### 方式一：Antigravity CLI（`agy`）
+```bash
+agy plugin install https://github.com/hweishenh/antigravity-disk-shield
+```
+
+### 方式二：通用一键脚本（Antigravity 2.0 桌面端 / IDE / CLI 通用，无需 `agy` 命令）
+
+**Windows（PowerShell）：**
+```powershell
+irm https://raw.githubusercontent.com/hweishenh/antigravity-disk-shield/main/install.ps1 | iex
+```
+
+**macOS / Linux：**
+```bash
+curl -fsSL https://raw.githubusercontent.com/hweishenh/antigravity-disk-shield/main/install.sh | bash
+```
+
+### 方式三：手动 `git clone`
+```bash
+# 全局安装（本机所有 Antigravity 软件立即自动发现）
+git clone https://github.com/hweishenh/antigravity-disk-shield ~/.gemini/config/plugins/antigravity-disk-shield
+```
+
+安装后 Antigravity 会自动发现并加载插件，无需手动修改 `config.json`。
+
+---
+
+## 常用命令
+
+```bash
+# 全方位体检（跨所有反重力客户端 + 本机硬件分析）
+node ~/.gemini/config/plugins/antigravity-disk-shield/scripts/disk-shield.mjs doctor
+
+# 实时写入放大监控
+node ~/.gemini/config/plugins/antigravity-disk-shield/scripts/disk-shield.mjs watch --interval 2 --duration 20
+
+# 预览可安全清理的陈旧日志与大暂存目录（默认只预览不删除）
+node ~/.gemini/config/plugins/antigravity-disk-shield/scripts/disk-shield.mjs clean --include-staging
+
+# 确认无误后执行清理
+node ~/.gemini/config/plugins/antigravity-disk-shield/scripts/disk-shield.mjs clean --include-staging --apply
+
+# 运行自动化测试
+node --test tests/*.test.mjs
+```
+
+---
+
+## 开源协议
+
+[MIT License](./LICENSE)
