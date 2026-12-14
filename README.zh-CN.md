@@ -1,5 +1,8 @@
 # Antigravity Disk Shield（反重力固态硬盘护盾）
 
+[![CI](https://github.com/hweishenh/antigravity-disk-shield/actions/workflows/ci.yml/badge.svg)](https://github.com/hweishenh/antigravity-disk-shield/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
+
 [English README](./README.md)
 
 **通用、零外部依赖的 Google Antigravity 全家桶 SSD 写入放大防护与诊断插件** —— 全面兼容 **Antigravity 2.0 桌面端**、**Antigravity IDE** 与 **Antigravity CLI（`agy`）**，跨平台支持 **Windows、macOS 与 Linux**。

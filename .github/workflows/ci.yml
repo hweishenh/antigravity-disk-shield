@@ -1,0 +1,30 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    name: Test (${{ matrix.os }} / Node ${{ matrix.node }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        node: [20, 22]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Run unit & hook contract tests
+        run: node --test tests/classifier.test.mjs tests/hooks.test.mjs tests/scanner.test.mjs
+      - name: Validate plugin.json and hooks.json
+        run: node -e "JSON.parse(require('fs').readFileSync('plugin.json','utf8')); JSON.parse(require('fs').readFileSync('hooks.json','utf8')); console.log('Manifests valid');"
+      - name: Smoke-test CLI help and check-bug
+        run: |
+          node scripts/disk-shield.mjs help
+          node scripts/disk-shield.mjs check-bug --json

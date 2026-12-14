@@ -1,5 +1,8 @@
 # Antigravity Disk Shield
 
+[![CI](https://github.com/hweishenh/antigravity-disk-shield/actions/workflows/ci.yml/badge.svg)](https://github.com/hweishenh/antigravity-disk-shield/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
+
 [中文文档](./README.zh-CN.md)
 
 **Universal, zero-dependency SSD write-amplification protection and diagnostics for the entire Google Antigravity family** — **Antigravity 2.0 Desktop**, **Antigravity IDE**, and **Antigravity CLI (`agy`)** across **Windows, macOS, and Linux**.
