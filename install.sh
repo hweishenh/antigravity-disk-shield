@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Universal macOS / Linux installer for Antigravity Disk Shield.
+# Universal macOS / Linux installer for Antigravity Disk Shield (works with or without git).
 # Works for Antigravity 2.0 Desktop, Antigravity IDE, and Antigravity CLI (agy).
 #
 # Usage:
@@ -9,6 +9,7 @@ set -euo pipefail
 
 PLUGIN_NAME="antigravity-disk-shield"
 REPO_URL="${DISK_SHIELD_REPO:-https://github.com/hweishenh/antigravity-disk-shield.git}"
+TAR_URL="${DISK_SHIELD_TAR:-https://github.com/hweishenh/antigravity-disk-shield/archive/refs/heads/main.tar.gz}"
 BRANCH="${DISK_SHIELD_BRANCH:-main}"
 WORKSPACE=""
 
@@ -48,12 +49,20 @@ if [[ -n "${SCRIPT_DIR}" && -f "${SCRIPT_DIR}/plugin.json" && "${SCRIPT_DIR}" !=
       cp -R "${SCRIPT_DIR}/${item}" "${TARGET_DIR}/${item}"
     fi
   done
-elif [[ -d "${TARGET_DIR}/.git" ]]; then
+elif command -v git >/dev/null 2>&1 && [[ -d "${TARGET_DIR}/.git" ]]; then
   echo "[Disk Shield] Updating existing clone..."
   git -C "${TARGET_DIR}" pull --ff-only origin "${BRANCH}"
-else
+elif command -v git >/dev/null 2>&1; then
   rm -rf "${TARGET_DIR}"
   git clone --depth 1 --branch "${BRANCH}" "${REPO_URL}" "${TARGET_DIR}"
+else
+  echo "[Disk Shield] git not found — downloading tarball fallback..."
+  TMP_DIR="$(mktemp -d)"
+  trap 'rm -rf "${TMP_DIR}"' EXIT
+  curl -fsSL "${TAR_URL}" | tar -xz -C "${TMP_DIR}"
+  EXTRACTED="$(find "${TMP_DIR}" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
+  rm -rf "${TARGET_DIR}"
+  mv "${EXTRACTED}" "${TARGET_DIR}"
 fi
 
 echo "[Disk Shield] Installed successfully!"

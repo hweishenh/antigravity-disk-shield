@@ -47,11 +47,12 @@
 3. **超轻量常驻规则（`rules/AGENTS.md`）**
    - 不足 2 KB 的精简规范，开启插件自动生效，引导 Agent 养成低写入放大习惯。
 4. **交互式诊断 Skill 与 CLI 工具箱（`skills/disk-shield/SKILL.md`、`scripts/disk-shield.mjs`）**
-   - `doctor`：全客户端健康体检 + 识别单盘多分区（提醒 C/D/E 同盘迁移无效）+ 识别内存压力（提醒 ≤16 GB 机器勿用内存盘）+ TRIM 与 Windows 通知状态检测。
-   - `watch`：实时监控日志/WAL 增长并估算 `GB/hr`。
-   - `clean`：默认仅预览（dry-run），支持清理陈旧任务日志及可选的大型非活跃下载/暂存目录，**代码级硬保护绝不触碰 `conversations/*.db*` 数据库**。
-   - `check-bug`：检测当前版本是否受 Issue #1641 影响。
-   - `harden`：按 Windows / macOS / Linux 输出针对性系统加固与 SMART TBW 自查命令。
+   - `doctor`：全客户端健康体检 + 截图/视频媒体占用与残留 `.tmp` 统计 + 识别单盘多分区（提醒 C/D/E 同盘迁移无效）+ 识别内存压力（提醒 ≤16 GB 机器勿用内存盘）+ TRIM 与 Windows 通知状态检测。
+   - `io`：Windows 专属 **渲染进程↔GPU 内存管道 IPC 与真实物理写盘甄别**，避免被任务管理器里动辄数 GB 的管道流量误导。
+   - `watch`：实时监控日志/WAL 增长并估算 `O_TRUNC` 每小时写入放大（`GB/hr`）。
+   - `clean`：默认仅预览（dry-run），支持清理陈旧任务日志、残留 `.tmp`（`--include-tmp`）及大型非活跃下载/暂存目录（`--include-staging`），**代码级硬保护绝不触碰 `conversations/*.db*` 数据库**。
+   - `check-bug`：严谨三态版本判定（`affected` / `unverified` / `unknown`），不盲目假设未验证的新版本已修复。
+   - `harden`：按 Windows / macOS / Linux 输出针对性系统加固命令，支持 Windows 免管理员一键关闭 Antigravity 系统通知（`--disable-win-notifications`）。
    - `config`：自由切换策略模式（`guard` / `strict` / `audit` / `off`）。
 
 ---

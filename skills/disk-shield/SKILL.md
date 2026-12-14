@@ -17,11 +17,17 @@ All CLI helpers live inside this plugin's `scripts/disk-shield.mjs` (zero extern
 
 ## Core Workflows
 
-### 1. Full SSD & Antigravity Health Audit (`doctor`)
-Run a read-only cross-product audit inspecting `antigravity`, `antigravity-cli`, `antigravity-ide`, Electron caches, Windows `wpndatabase.db-wal`, host RAM/disk topology, and Antigravity version:
+### 1. Full SSD & Antigravity Health Audit (`doctor`) & Process IPC Check (`io`)
+Run a read-only cross-product audit inspecting `antigravity`, `antigravity-cli`, `antigravity-ide`, Electron caches, media footprint, orphan `.tmp` files, Windows `wpndatabase.db-wal`, host RAM/disk topology, and Antigravity version:
 
 ```bash
 node "<PLUGIN_ROOT>/scripts/disk-shield.mjs" doctor
+```
+
+If Task Manager shows high `Antigravity.exe` I/O writes on Windows, disambiguate Chromium Renderer↔GPU RAM IPC from real physical SSD writes:
+
+```bash
+node "<PLUGIN_ROOT>/scripts/disk-shield.mjs" io
 ```
 
 Pass `--json` when structured parsing is preferred.
@@ -37,22 +43,23 @@ node "<PLUGIN_ROOT>/scripts/disk-shield.mjs" watch --interval 2 --duration 20
 Always preview first (dry-run is the default). Never delete active sessions or `conversations/*.db*`:
 
 ```bash
-# Preview stale task logs (> 7 days)
-node "<PLUGIN_ROOT>/scripts/disk-shield.mjs" clean
+# Preview stale task logs (> 7 days) + orphaned ~/.gemini/*.tmp files
+node "<PLUGIN_ROOT>/scripts/disk-shield.mjs" clean --include-tmp
 
 # Also preview large inactive browser downloads & scratch staging folders (>= 25 MB)
-node "<PLUGIN_ROOT>/scripts/disk-shield.mjs" clean --include-staging --min-mb 25
+node "<PLUGIN_ROOT>/scripts/disk-shield.mjs" clean --include-staging --include-tmp --min-mb 25
 
 # Apply ONLY after the user confirms the dry-run list
 node "<PLUGIN_ROOT>/scripts/disk-shield.mjs" clean --apply
 ```
 
 ### 4. Issue #1641 Status & OS Hardening (`check-bug` / `harden`)
-Check whether the installed Antigravity version is affected by the `LogProgress` `O_TRUNC` rewrite bug and display OS-tailored hardening steps (SMART TBW inspection, Windows notifications toggle, TRIM, RAM-disk & single-disk warnings):
+Check whether the installed Antigravity version is affected by the `LogProgress` `O_TRUNC` rewrite bug and display OS-tailored hardening steps (or toggle Antigravity's Windows notifications cleanly without admin rights):
 
 ```bash
 node "<PLUGIN_ROOT>/scripts/disk-shield.mjs" check-bug
 node "<PLUGIN_ROOT>/scripts/disk-shield.mjs" harden
+node "<PLUGIN_ROOT>/scripts/disk-shield.mjs" harden --disable-win-notifications
 ```
 
 ### 5. Adjust Hook Policy (`config`)

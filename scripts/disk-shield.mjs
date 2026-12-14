@@ -7,28 +7,28 @@
  *
  * Subcommands:
  *   doctor    Full cross-product & host SSD risk audit (--json)
+ *   io        Disambiguates Chromium Renderer<->GPU RAM IPC vs real physical SSD writes
  *   watch     Real-time task-*.log & .db-wal amplification monitor (--interval 2 --duration 30)
- *   clean     Safe cleanup of stale task logs & optional heavy staging dirs (dry-run by default; --apply to delete)
- *   check-bug Checks installed Antigravity version against Issue #1641 & runs a safe local probe
- *   harden    OS-specific SSD hardening checklist & Windows notification status check
+ *   clean     Safe cleanup of stale task logs & optional staging/tmp files (dry-run by default; --apply to delete)
+ *   check-bug Checks installed Antigravity version against Issue #1641
+ *   harden    OS-specific SSD hardening checklist (--disable-win-notifications / --enable-win-notifications)
  *   config    Show or update Disk Shield policy config (--mode guard|strict|audit|off --warn-mb 2)
  */
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import { getConfigPath, loadConfig, saveConfig } from './lib/config.mjs';
 import { discoverProductRoots } from './lib/discovery.mjs';
 import {
   applySafeCleanup,
-  bytesToMB,
+  classifyIssue1641Version,
   collectHostTelemetry,
-  isKnownAffectedVersion,
+  formatDeltaBytes,
+  inspectProcessVsDiskIO,
   planSafeCleanup,
   projectHourlyRewriteGB,
   runDoctorAudit,
   scanAllTaskLogs,
   scanConversations,
   scanWindowsNotifications,
+  setWindowsNotificationState,
 } from './lib/scanner.mjs';
 
 function parseArgs(argv) {
@@ -98,8 +98,11 @@ function printDoctorHuman(report) {
   console.log(
     `  conversations/   : ${report.summary.conversationsTotalMB} MB (largest .db: ${report.summary.largestConversationDbMB} MB, largest .db-wal: ${report.summary.largestWalMB} MB)`,
   );
-  console.log(`  brain/           : ${report.summary.brainTotalMB} MB`);
+  console.log(
+    `  brain/           : ${report.summary.brainTotalMB} MB (media screenshots/videos: ${report.summary.brainMediaMB} MB across ${report.summary.brainMediaCount} files)`,
+  );
   console.log(`  Electron caches  : ${report.summary.electronCacheTotalMB} MB`);
+  console.log(`  Orphan .tmp      : ${report.summary.orphanTmpCount} file(s) in ~/.gemini`);
   if (report.windowsNotifications) {
     console.log(
       `  Windows WPN WAL  : ${report.windowsNotifications.walSizeMB} MB (Antigravity notifications: ${report.windowsNotifications.notificationEnabled})`,
@@ -129,7 +132,26 @@ function cmdDoctor(flags, config) {
   }
 }
 
-async function cmdWatch(flags, config) {
+function cmdIO(flags) {
+  const res = inspectProcessVsDiskIO();
+  if (flags.json) {
+    console.log(JSON.stringify(res, null, 2));
+    return;
+  }
+  console.log('[Disk Shield — Process IPC vs Real Physical SSD Writes]');
+  if (!res.supported) {
+    console.log(`  ${res.note}`);
+    return;
+  }
+  console.log(`  Antigravity Processes : ${res.processCount} (Total RAM: ${res.totalRamMB} MB)`);
+  console.log(`  Renderer WriteTransfer: ${res.rendererWriteGB} GB`);
+  console.log(`  GPU Proc ReadTransfer : ${res.gpuReadGB} GB`);
+  console.log(`  language_server Write : ${res.languageServerWriteMB} MB`);
+  console.log(`  PhysicalDisk Avg Write: ${res.physicalDiskAvgWriteKBps ?? 'N/A'} KB/s`);
+  console.log(`  Verdict               : ${res.explanation}`);
+}
+
+async function cmdWatch(flags) {
   const intervalSec = Math.max(1, Number(flags.interval) || 2);
   const durationSec = Math.max(intervalSec, Number(flags.duration) || 20);
   const roots = discoverProductRoots();
@@ -152,10 +174,10 @@ async function cmdWatch(flags, config) {
     for (const t of tasks) {
       const prev = prevTaskSizes.get(t.path);
       if (prev !== undefined && t.sizeBytes !== prev) {
-        const deltaKB = Math.round((t.sizeBytes - prev) / 1024);
+        const deltaStr = formatDeltaBytes(t.sizeBytes - prev);
         const estGBHr = projectHourlyRewriteGB(t.sizeBytes, 1 / intervalSec);
         changes.push(
-          `TASK ${t.name}: ${t.sizeMB} MB (${deltaKB >= 0 ? '+' : ''}${deltaKB} KB) [O_TRUNC est: ${estGBHr} GB/hr]`,
+          `TASK ${t.name}: ${t.sizeMB} MB (${deltaStr}) [O_TRUNC est: ${estGBHr} GB/hr]`,
         );
       }
       prevTaskSizes.set(t.path, t.sizeBytes);
@@ -164,8 +186,8 @@ async function cmdWatch(flags, config) {
     for (const w of convs.largestWals) {
       const prev = prevWalSizes.get(w.path);
       if (prev !== undefined && w.sizeBytes !== prev) {
-        const deltaKB = Math.round((w.sizeBytes - prev) / 1024);
-        changes.push(`WAL ${w.name}: ${w.sizeMB} MB (${deltaKB >= 0 ? '+' : ''}${deltaKB} KB)`);
+        const deltaStr = formatDeltaBytes(w.sizeBytes - prev);
+        changes.push(`WAL ${w.name}: ${w.sizeMB} MB (${deltaStr})`);
       }
       prevWalSizes.set(w.path, w.sizeBytes);
     }
@@ -189,6 +211,7 @@ function cmdClean(flags, config) {
   const roots = discoverProductRoots();
   const staleDays = Number(flags['stale-days'] ?? config.staleDays);
   const includeHeavyStaging = Boolean(flags['include-staging']);
+  const includeOrphanTmp = Boolean(flags['include-tmp']);
   const minStagingMB = Number(flags['min-mb'] ?? config.cleanArtifactMinMB);
   const apply = Boolean(flags.apply);
 
@@ -196,6 +219,7 @@ function cmdClean(flags, config) {
     productRoots: roots,
     staleDays,
     includeHeavyStaging,
+    includeOrphanTmp,
     minStagingMB,
   });
 
@@ -208,7 +232,7 @@ function cmdClean(flags, config) {
     `[Disk Shield Clean] Mode: ${apply ? 'APPLY (DELETING)' : 'DRY-RUN (preview only)'}`,
   );
   console.log(
-    `Criteria: stale task-*.log > ${staleDays}d${includeHeavyStaging ? ` + inactive staging/downloads >= ${minStagingMB} MB` : ''}`,
+    `Criteria: stale task-*.log > ${staleDays}d${includeHeavyStaging ? ` + inactive staging/downloads >= ${minStagingMB} MB` : ''}${includeOrphanTmp ? ' + orphaned ~/.gemini/*.tmp' : ''}`,
   );
   console.log(`Found ${plan.candidates.length} safe candidate(s), total ${plan.totalMB} MB.`);
 
@@ -222,7 +246,7 @@ function cmdClean(flags, config) {
   if (!apply) {
     console.log('\nNo files were deleted. Pass `--apply` to execute cleanup.');
     if (!includeHeavyStaging) {
-      console.log('Tip: Pass `--include-staging` to also include large inactive downloads/scratch folders.');
+      console.log('Tip: Pass `--include-staging` for large inactive downloads/scratch, or `--include-tmp` for orphaned .tmp files.');
     }
     return;
   }
@@ -240,24 +264,26 @@ function cmdClean(flags, config) {
 
 function cmdCheckBug(flags) {
   const host = collectHostTelemetry();
-  const affected = isKnownAffectedVersion(host.antigravityVersion);
+  const status = classifyIssue1641Version(host.antigravityVersion);
   const roots = discoverProductRoots();
   const tasks = scanAllTaskLogs(roots);
 
+  const statusMap = {
+    affected: 'AFFECTED (<= 2.40.0 — keep Disk Shield active)',
+    unverified: 'UNVERIFIED (> 2.40.0 — check official release notes & verify with `watch` before disabling)',
+    unknown: 'UNKNOWN_VERSION',
+  };
+
   const result = {
     antigravityVersion: host.antigravityVersion || 'unknown',
-    issue1641Status:
-      affected === true
-        ? 'AFFECTED (<= 2.40.0 — keep Disk Shield active)'
-        : affected === false
-          ? 'NEWER_THAN_2.40.0 (verify upstream release notes before disabling Disk Shield)'
-          : 'UNKNOWN_VERSION',
+    statusCode: status,
+    issue1641Status: statusMap[status],
     largestObservedTaskLogMB: tasks[0]?.sizeMB ?? 0,
     activeRecentTaskLogs: tasks.filter((t) => t.ageSeconds < 120).length,
     recommendation:
-      affected === true
+      status === 'affected'
         ? 'Keep Antigravity Disk Shield enabled. Avoid unredirected background daemons and unbounded recursive searches.'
-        : 'Run `disk-shield watch` during a 10-second streaming test command to empirically verify whether task-*.log rewrites grow linearly (O_APPEND) or quadratically (O_TRUNC).',
+        : 'Run `disk-shield watch` during a short streaming test command to empirically verify whether task-*.log rewrites grow linearly (O_APPEND) or quadratically (O_TRUNC).',
   };
 
   if (flags.json) {
@@ -271,7 +297,26 @@ function cmdCheckBug(flags) {
   }
 }
 
-function cmdHarden() {
+function cmdHarden(flags) {
+  if (flags['disable-win-notifications']) {
+    const res = setWindowsNotificationState(false);
+    console.log(
+      res.supported
+        ? `[Disk Shield Harden] Disabled Windows notifications for: ${res.keys.join(', ')}`
+        : `[Disk Shield Harden] ${res.message}`,
+    );
+    return;
+  }
+  if (flags['enable-win-notifications']) {
+    const res = setWindowsNotificationState(true);
+    console.log(
+      res.supported
+        ? `[Disk Shield Harden] Re-enabled Windows notifications for: ${res.keys.join(', ')}`
+        : `[Disk Shield Harden] ${res.message}`,
+    );
+    return;
+  }
+
   const host = collectHostTelemetry();
   const wpn = scanWindowsNotifications();
 
@@ -281,7 +326,8 @@ function cmdHarden() {
   if (host.platform === 'win32') {
     console.log('\n1. Windows Notifications (prevents wpndatabase.db-wal churn):');
     console.log(`   Current status: ${wpn?.notificationEnabled ?? 'unknown'} (WAL: ${wpn?.walSizeMB ?? 0} MB)`);
-    console.log('   Action: Open Settings -> System -> Notifications -> Antigravity -> OFF');
+    console.log('   One-click fix : node scripts/disk-shield.mjs harden --disable-win-notifications');
+    console.log('   Or manually   : Settings -> System -> Notifications -> Antigravity -> OFF');
     console.log('\n2. Check true NVMe TBW & wear percentage (Run PowerShell as Administrator):');
     console.log('   Get-PhysicalDisk | Get-StorageReliabilityCounter | Select-Object DeviceId, Temperature, Wear, PowerOnHours');
     console.log('   Or inspect "Total Host Writes" in CrystalDiskInfo / HWiNFO.');
@@ -325,6 +371,10 @@ function cmdConfig(flags) {
     const n = Number(flags['warn-mb']);
     if (Number.isFinite(n) && n > 0) updates.taskLogWarnMB = n;
   }
+  if (flags['wal-warn-mb']) {
+    const n = Number(flags['wal-warn-mb']);
+    if (Number.isFinite(n) && n > 0) updates.walWarnMB = n;
+  }
   if (flags['auto-bound-rg'] !== undefined) {
     updates.autoBoundRipgrep = !['0', 'false', 'off'].includes(String(flags['auto-bound-rg']).toLowerCase());
   }
@@ -347,8 +397,11 @@ async function main() {
     case 'doctor':
       cmdDoctor(flags, config);
       break;
+    case 'io':
+      cmdIO(flags);
+      break;
     case 'watch':
-      await cmdWatch(flags, config);
+      await cmdWatch(flags);
       break;
     case 'clean':
       cmdClean(flags, config);
@@ -357,7 +410,7 @@ async function main() {
       cmdCheckBug(flags);
       break;
     case 'harden':
-      cmdHarden();
+      cmdHarden(flags);
       break;
     case 'config':
       cmdConfig(flags);
@@ -367,11 +420,12 @@ async function main() {
       console.log(`Antigravity Disk Shield CLI
 Usage:
   node scripts/disk-shield.mjs doctor [--json]
+  node scripts/disk-shield.mjs io [--json]
   node scripts/disk-shield.mjs watch [--interval 2] [--duration 20]
-  node scripts/disk-shield.mjs clean [--stale-days 7] [--include-staging] [--min-mb 25] [--apply]
+  node scripts/disk-shield.mjs clean [--stale-days 7] [--include-staging] [--include-tmp] [--min-mb 25] [--apply]
   node scripts/disk-shield.mjs check-bug [--json]
-  node scripts/disk-shield.mjs harden
-  node scripts/disk-shield.mjs config [--mode guard|strict|audit|off] [--warn-mb 2] [--auto-bound-rg true|false]`);
+  node scripts/disk-shield.mjs harden [--disable-win-notifications | --enable-win-notifications]
+  node scripts/disk-shield.mjs config [--mode guard|strict|audit|off] [--warn-mb 2] [--wal-warn-mb 16] [--auto-bound-rg true|false]`);
       break;
   }
 }

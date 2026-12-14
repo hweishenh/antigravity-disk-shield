@@ -4,6 +4,9 @@
  *
  * Design invariants:
  * - Zero disk writes on healthy turns (does not create state files when clear).
+ * - Checks active conversation task-*.log on every PreInvocation (~0.5ms, O(tasks))
+ *   for instant detection right after a noisy command, while keeping heavier
+ *   cross-product scans on SessionStart only.
  * - Strict protojson output: `{}` when healthy, or `{ "injectSteps": [...] }`.
  */
 import fs from 'node:fs';
@@ -39,14 +42,6 @@ export function evaluateWatchdogPayload(payload, config = loadConfig(), env = pr
   }
 
   const eventName = payload.hookEventName || 'PreInvocation';
-  const invocationNum = Number(payload.invocationNum ?? 0);
-  const interval = Math.max(1, Number(config.preInvocationInterval) || 5);
-
-  // Debounce PreInvocation cadence to keep hot-path latency minimal
-  if (eventName === 'PreInvocation' && invocationNum > 0 && invocationNum % interval !== 0) {
-    return {};
-  }
-
   const artifactDir = payload.artifactDirectoryPath || '';
   const conversationId = payload.conversationId || '';
   const inferredRoot = inferProductRootFromArtifactDir(artifactDir);
@@ -54,7 +49,7 @@ export function evaluateWatchdogPayload(payload, config = loadConfig(), env = pr
   const alerts = [];
   const sigParts = [];
 
-  // 1. Check active conversation task-*.log bloat (fast O(tasks) scan)
+  // 1. Check active conversation task-*.log bloat (fast O(tasks) stat on every PreInvocation & SessionStart)
   const localTasks = scanConversationTaskLogs(artifactDir);
   const bloatedLocal = localTasks.filter((t) => t.sizeMB >= config.taskLogWarnMB);
   if (bloatedLocal.length > 0) {
@@ -66,7 +61,7 @@ export function evaluateWatchdogPayload(payload, config = loadConfig(), env = pr
     );
   }
 
-  // 2. Check active conversation SQLite .db-wal bloat
+  // 2. Check active conversation SQLite .db-wal bloat (single O(1) stat)
   if (inferredRoot && conversationId) {
     const walPath = path.join(inferredRoot, 'conversations', `${conversationId}.db-wal`);
     const walMB = getFileSizeMB(walPath);

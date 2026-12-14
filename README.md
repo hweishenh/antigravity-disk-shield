@@ -49,11 +49,12 @@ Supported OSes: **Windows 10/11**, **macOS**, **Linux** (requires Node.js 18+ fo
 3. **Always-On Lightweight Rules (`rules/AGENTS.md`)**
    - Concise (< 2 KB) behavioral guardrails loaded automatically while the plugin is enabled.
 4. **Interactive Skill & Zero-Dep CLI (`skills/disk-shield/SKILL.md`, `scripts/disk-shield.mjs`)**
-   - `doctor` — Cross-product audit + host disk topology (warns on single-SSD partitions), RAM/pagefile pressure (warns against RAM disks on ≤16 GB hosts), TRIM, and Windows notification toggle check.
+   - `doctor` — Cross-product audit + media & orphan `.tmp` breakdown + host disk topology (warns on single-SSD partitions), RAM/pagefile pressure (warns against RAM disks on ≤16 GB hosts), TRIM, and Windows notification toggle check.
+   - `io` — Disambiguates Chromium Renderer↔GPU Mojo IPC (in RAM) from real physical SSD writes on Windows so Task Manager I/O counters don't cause false alarms.
    - `watch` — Real-time write-amplification monitor with live `O_TRUNC` `GB/hr` projection.
-   - `clean` — Dry-run-by-default cleanup of stale task logs and optional large inactive staging/download folders, with **hardcoded protection refusing to touch `conversations/*.db*`**.
-   - `check-bug` — Checks local Antigravity version against Issue #1641.
-   - `harden` — OS-specific SSD hardening checklist (SMART TBW commands, Windows notifications, TRIM).
+   - `clean` — Dry-run-by-default cleanup of stale task logs, orphan `.tmp` files (`--include-tmp`), and optional large inactive staging/download folders (`--include-staging`), with **hardcoded protection refusing to touch `conversations/*.db*`**.
+   - `check-bug` — Honest 3-state Issue #1641 version check (`affected` / `unverified` / `unknown`).
+   - `harden` — OS-specific SSD hardening checklist + one-click Windows notification toggle (`--disable-win-notifications`).
    - `config` — Switch policy modes (`guard` | `strict` | `audit` | `off`) or thresholds.
 
 ---

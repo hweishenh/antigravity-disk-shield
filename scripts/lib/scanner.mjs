@@ -6,11 +6,15 @@ import {
   discoverElectronCacheDirs,
   discoverInstalledBinaries,
   discoverProductRoots,
+  getGeminiHome,
   getWindowsNotificationDir,
 } from './discovery.mjs';
 
-const MB = 1024 * 1024;
+const KB = 1024;
+const MB = 1024 * KB;
 const GB = 1024 * MB;
+
+const MEDIA_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.mp4', '.webm', '.gif']);
 
 export function round2(n) {
   return Math.round(n * 100) / 100;
@@ -22,6 +26,14 @@ export function bytesToMB(bytes) {
 
 export function bytesToGB(bytes) {
   return round2(bytes / GB);
+}
+
+export function formatDeltaBytes(deltaBytes) {
+  const sign = deltaBytes >= 0 ? '+' : '-';
+  const abs = Math.abs(deltaBytes);
+  if (abs < KB) return `${sign}${abs} B`;
+  if (abs < MB) return `${sign}${Math.round(abs / KB)} KB`;
+  return `${sign}${round2(abs / MB)} MB`;
 }
 
 /**
@@ -52,6 +64,8 @@ function safeStat(filePath) {
 export function getDirectorySize(dirPath) {
   let totalBytes = 0;
   let fileCount = 0;
+  let mediaBytes = 0;
+  let mediaCount = 0;
   const stack = [dirPath];
 
   while (stack.length > 0) {
@@ -67,12 +81,17 @@ export function getDirectorySize(dirPath) {
         if (st) {
           totalBytes += st.size;
           fileCount += 1;
+          const ext = path.extname(entry.name).toLowerCase();
+          if (MEDIA_EXTS.has(ext)) {
+            mediaBytes += st.size;
+            mediaCount += 1;
+          }
         }
       }
     }
   }
 
-  return { totalBytes, fileCount };
+  return { totalBytes, fileCount, mediaBytes, mediaCount };
 }
 
 /**
@@ -128,6 +147,28 @@ export function scanAllTaskLogs(productRoots) {
 }
 
 /**
+ * Scans orphaned temporary files directly under ~/.gemini (e.g. projects.json.*.tmp).
+ */
+export function scanOrphanTmpFiles(env = process.env) {
+  const geminiHome = getGeminiHome(env);
+  const results = [];
+  for (const entry of safeReaddir(geminiHome)) {
+    if (!entry.isFile() || !/\.tmp$/i.test(entry.name)) continue;
+    const fullPath = path.join(geminiHome, entry.name);
+    const st = safeStat(fullPath);
+    if (!st) continue;
+    results.push({
+      name: entry.name,
+      path: fullPath,
+      sizeBytes: st.size,
+      sizeMB: bytesToMB(st.size),
+      mtimeMs: st.mtimeMs,
+    });
+  }
+  return results;
+}
+
+/**
  * Scans SQLite conversation DBs and .db-wal sidecar files across all roots.
  */
 export function scanConversations(productRoots) {
@@ -174,12 +215,14 @@ export function scanConversations(productRoots) {
 }
 
 /**
- * Audits brain/ directories to find largest conversations and heavy staging/download folders.
+ * Audits brain/ directories to find largest conversations, media bloat, and heavy staging folders.
  */
 export function scanBrainStorage(productRoots) {
   const conversations = [];
   const heavySubfolders = [];
   let totalBytes = 0;
+  let totalMediaBytes = 0;
+  let totalMediaCount = 0;
 
   for (const root of productRoots) {
     if (!fs.existsSync(root.brainDir)) continue;
@@ -188,6 +231,8 @@ export function scanBrainStorage(productRoots) {
       const convDir = path.join(root.brainDir, conv.name);
       const stats = getDirectorySize(convDir);
       totalBytes += stats.totalBytes;
+      totalMediaBytes += stats.mediaBytes;
+      totalMediaCount += stats.mediaCount;
 
       const st = safeStat(convDir);
       conversations.push({
@@ -197,10 +242,10 @@ export function scanBrainStorage(productRoots) {
         sizeBytes: stats.totalBytes,
         sizeMB: bytesToMB(stats.totalBytes),
         fileCount: stats.fileCount,
+        mediaMB: bytesToMB(stats.mediaBytes),
         mtimeMs: st ? st.mtimeMs : 0,
       });
 
-      // Check well-known non-critical bloat folders inside a conversation
       const subTargets = [
         path.join(convDir, 'browser_sandbox', 'downloads'),
         path.join(convDir, 'scratch'),
@@ -229,6 +274,9 @@ export function scanBrainStorage(productRoots) {
   return {
     totalBytes,
     totalMB: bytesToMB(totalBytes),
+    mediaBytes: totalMediaBytes,
+    mediaMB: bytesToMB(totalMediaBytes),
+    mediaCount: totalMediaCount,
     conversationCount: conversations.length,
     largestConversations: conversations.slice(0, 10),
     heavySubfolders: heavySubfolders.slice(0, 15),
@@ -279,6 +327,103 @@ export function scanWindowsNotifications(platform = process.platform, env = proc
     notificationEnabled,
     files,
   };
+}
+
+/**
+ * Sets user-level HKCU Windows notification toggle for Antigravity (no admin required).
+ */
+export function setWindowsNotificationState(enabled, platform = process.platform) {
+  if (platform !== 'win32') {
+    return { supported: false, message: 'Windows notification toggle only applies on Windows.' };
+  }
+  const value = enabled ? 1 : 0;
+  const script = `
+$root = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Notifications\\Settings'
+$keys = @(Get-ChildItem $root -ErrorAction SilentlyContinue | Where-Object { $_.PSChildName -match 'antigravity' })
+if ($keys.Count -eq 0) {
+  $newKey = Join-Path $root 'electron.app.Antigravity'
+  New-Item -Path $newKey -Force | Out-Null
+  $keys = @(Get-Item $newKey)
+}
+$updated = @()
+foreach ($k in $keys) {
+  New-ItemProperty -Path $k.PSPath -Name 'Enabled' -Value ${value} -PropertyType DWord -Force | Out-Null
+  $updated += $k.PSChildName
+}
+$updated | ConvertTo-Json -Compress
+`;
+  const raw = execFileSync(
+    'powershell.exe',
+    ['-NoProfile', '-NonInteractive', '-Command', script],
+    { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'pipe'] },
+  ).trim();
+  const parsed = raw ? JSON.parse(raw) : [];
+  const keys = Array.isArray(parsed) ? parsed : [parsed];
+  return {
+    supported: true,
+    enabled: Boolean(enabled),
+    keys,
+  };
+}
+
+/**
+ * Disambiguates Chromium Renderer <-> GPU Mojo IPC (in RAM) from real physical SSD writes
+ * on Windows so users aren't misled by Task Manager's combined I/O Write Bytes column.
+ */
+export function inspectProcessVsDiskIO(platform = process.platform) {
+  if (platform !== 'win32') {
+    return {
+      supported: false,
+      note: 'Process IPC vs PhysicalDisk sampling is currently implemented for Windows. On macOS use Activity Monitor -> Disk; on Linux use iotop or /proc/<pid>/io.',
+    };
+  }
+
+  try {
+    const psScript = `
+$procs = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.Name -match 'antigravity|language_server' })
+$rendererWrite = 0L; $gpuRead = 0L; $lsWrite = 0L; $totalRam = 0L
+foreach ($p in $procs) {
+  $totalRam += [int64]$p.WorkingSetSize
+  if ($p.Name -match 'language_server') { $lsWrite += [int64]$p.WriteTransferCount }
+  elseif ($p.CommandLine -match '--type=renderer') { $rendererWrite += [int64]$p.WriteTransferCount }
+  elseif ($p.CommandLine -match '--type=gpu-process') { $gpuRead += [int64]$p.ReadTransferCount }
+}
+$samples = @(Get-Counter -Counter '\\PhysicalDisk(_Total)\\Disk Write Bytes/sec' -SampleInterval 1 -MaxSamples 2 -ErrorAction SilentlyContinue | ForEach-Object { $_.CounterSamples[0].CookedValue })
+$avgDiskKBps = if ($samples.Count -gt 0) { [math]::Round((($samples | Measure-Object -Average).Average) / 1024, 1) } else { $null }
+[PSCustomObject]@{
+  processCount = $procs.Count
+  totalRamMB = [math]::Round($totalRam / 1MB, 1)
+  rendererWriteGB = [math]::Round($rendererWrite / 1GB, 3)
+  gpuReadGB = [math]::Round($gpuRead / 1GB, 3)
+  languageServerWriteMB = [math]::Round($lsWrite / 1MB, 2)
+  physicalDiskAvgWriteKBps = $avgDiskKBps
+} | ConvertTo-Json -Compress
+`;
+    const raw = execFileSync(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-Command', psScript],
+      { encoding: 'utf8', timeout: 8000, stdio: ['ignore', 'pipe', 'ignore'] },
+    ).trim();
+
+    if (!raw) return { supported: false, note: 'Could not read Windows process I/O counters.' };
+    const data = JSON.parse(raw);
+
+    // Heuristic: if rendererWriteGB >= 0.5 GB and gpuReadGB is within 25% of it,
+    // virtually all of renderer's WriteTransferCount is in-RAM Chromium Mojo IPC.
+    const ratio = data.rendererWriteGB > 0 ? data.gpuReadGB / data.rendererWriteGB : 0;
+    const likelyRamIpc = data.rendererWriteGB >= 0.5 && ratio >= 0.75 && ratio <= 1.25;
+
+    return {
+      supported: true,
+      ...data,
+      likelyRamIpc,
+      explanation: likelyRamIpc
+        ? `Antigravity renderer WriteTransferCount (${data.rendererWriteGB} GB) closely matches gpu-process ReadTransferCount (${data.gpuReadGB} GB). This is in-RAM Chromium Mojo IPC traffic, NOT physical SSD wear.`
+        : `No large Renderer<->GPU IPC mirror detected. Physical disk average write rate during sample: ${data.physicalDiskAvgWriteKBps ?? 'N/A'} KB/s.`,
+    };
+  } catch {
+    return { supported: false, note: 'Failed to sample Windows I/O counters.' };
+  }
 }
 
 /**
@@ -333,7 +478,6 @@ $ver = if (Test-Path $exe) { (Get-Item $exe).VersionInfo.FileVersion } else { $n
       // Non-fatal
     }
   } else {
-    // macOS / Linux version inspection from package.json or Info.plist
     const bins = discoverInstalledBinaries(platform, env);
     for (const binPath of bins) {
       try {
@@ -361,20 +505,31 @@ $ver = if (Test-Path $exe) { (Get-Item $exe).VersionInfo.FileVersion } else { $n
 }
 
 /**
- * Checks whether an installed Antigravity version string is in the known
- * LogProgress O_TRUNC affected range (<= 2.40.0).
+ * Classifies an installed Antigravity version string against GitHub Issue #1641
+ * without falsely claiming unverified future versions are patched.
+ *
+ * Returns: 'affected' | 'unverified' | 'unknown'
  */
-export function isKnownAffectedVersion(versionStr) {
-  if (!versionStr) return null;
+export function classifyIssue1641Version(versionStr) {
+  if (!versionStr) return 'unknown';
   const parts = String(versionStr)
     .trim()
     .split('.')
     .map((p) => Number.parseInt(p, 10));
-  if (parts.length < 2 || parts.some((n) => Number.isNaN(n))) return null;
+  if (parts.length < 2 || parts.some((n) => Number.isNaN(n))) return 'unknown';
   const [major, minor, patch = 0] = parts;
-  if (major < 2) return true;
-  if (major === 2 && (minor < 40 || (minor === 40 && patch === 0))) return true;
-  return false;
+  if (major < 2) return 'affected';
+  if (major === 2 && (minor < 40 || (minor === 40 && patch === 0))) return 'affected';
+  return 'unverified';
+}
+
+/**
+ * Backwards-compatible boolean helper: true when confirmed affected, null otherwise.
+ */
+export function isKnownAffectedVersion(versionStr) {
+  const status = classifyIssue1641Version(versionStr);
+  if (status === 'affected') return true;
+  return null;
 }
 
 /**
@@ -383,6 +538,7 @@ export function isKnownAffectedVersion(versionStr) {
 export function runDoctorAudit({ config, env = process.env, platform = process.platform, extraRoots = [] }) {
   const productRoots = discoverProductRoots({ env, extraRoots });
   const taskLogs = scanAllTaskLogs(productRoots);
+  const orphanTmps = scanOrphanTmpFiles(env);
   const conversations = scanConversations(productRoots);
   const brain = scanBrainStorage(productRoots);
   const electronDirs = discoverElectronCacheDirs(platform, env).map((dir) => {
@@ -395,12 +551,18 @@ export function runDoctorAudit({ config, env = process.env, platform = process.p
   const findings = [];
 
   // 1. Version risk
-  const affected = isKnownAffectedVersion(host.antigravityVersion);
-  if (affected === true) {
+  const versionStatus = classifyIssue1641Version(host.antigravityVersion);
+  if (versionStatus === 'affected') {
     findings.push({
       severity: 'warn',
       code: 'AFFECTED_VERSION',
       message: `Installed Antigravity v${host.antigravityVersion} is in the range affected by the LogProgress O_TRUNC task-log rewrite bug (GitHub Issue #1641). Keep Disk Shield hooks enabled until an upstream fix ships.`,
+    });
+  } else if (versionStatus === 'unverified') {
+    findings.push({
+      severity: 'info',
+      code: 'UNVERIFIED_VERSION',
+      message: `Installed Antigravity v${host.antigravityVersion} is newer than 2.40.0. Verify upstream Issue #1641 fix status or test with \`disk-shield watch\` before disabling hooks.`,
     });
   }
 
@@ -427,7 +589,7 @@ export function runDoctorAudit({ config, env = process.env, platform = process.p
     findings.push({
       severity: 'warn',
       code: 'BLOATED_SQLITE_WAL',
-      message: `Found ${bloatedWals.length} conversation .db-wal file(s) >= ${config.walWarnMB} MB (largest: ${bloatedWals[0].sizeMB} MB). Restart Antigravity cleanly so SQLite can checkpoint.`,
+      message: `Found ${bloatedWals.length} conversation .db-wal file(s) >= ${config.walWarnMB} MB (largest: ${bloatedWals[0].sizeMB} MB). Restart Antigravity cleanly or start a new conversation so SQLite can checkpoint.`,
     });
   }
 
@@ -437,28 +599,43 @@ export function runDoctorAudit({ config, env = process.env, platform = process.p
       findings.push({
         severity: 'warn',
         code: 'WPN_WAL_BLOAT',
-        message: `Windows wpndatabase.db-wal is ${windowsNotifications.walSizeMB} MB. Disable Antigravity notifications in Windows Settings -> System -> Notifications.`,
+        message: `Windows wpndatabase.db-wal is ${windowsNotifications.walSizeMB} MB. Run \`disk-shield harden --disable-win-notifications\` or disable Antigravity in Windows Settings -> System -> Notifications.`,
       });
     } else if (windowsNotifications.notificationEnabled !== 'disabled') {
       findings.push({
         severity: 'info',
         code: 'WPN_NOTIFICATIONS_ON',
-        message: `Antigravity Windows notifications appear enabled (${windowsNotifications.notificationEnabled}). Turning them off prevents wpndatabase.db-wal write amplification during long agent runs.`,
+        message: `Antigravity Windows notifications appear enabled (${windowsNotifications.notificationEnabled}, WAL: ${windowsNotifications.walSizeMB} MB). Run \`disk-shield harden --disable-win-notifications\` to prevent background WAL churn.`,
       });
     }
   }
 
-  // 5. Brain bloat
+  // 5. Brain storage & media breakdown
   if (brain.totalMB >= config.brainBloatWarnMB && brain.heavySubfolders.length > 0) {
     const top = brain.heavySubfolders[0];
     findings.push({
       severity: 'info',
       code: 'BRAIN_STAGING_BLOAT',
-      message: `brain/ uses ${brain.totalMB} MB across ${brain.conversationCount} conversations. Largest non-critical subfolder: ${top.sizeMB} MB (${top.kind}) in conversation ${top.conversationId}.`,
+      message: `brain/ uses ${brain.totalMB} MB across ${brain.conversationCount} conversations (${brain.mediaMB} MB in ${brain.mediaCount} images/videos). Largest non-critical subfolder: ${top.sizeMB} MB (${top.kind}) in ${top.conversationId}.`,
+    });
+  } else if (brain.mediaMB >= 200) {
+    findings.push({
+      severity: 'info',
+      code: 'BRAIN_MEDIA_FOOTPRINT',
+      message: `brain/ stores ${brain.mediaMB} MB across ${brain.mediaCount} screenshot/video artifacts (total brain/: ${brain.totalMB} MB).`,
     });
   }
 
-  // 6. Single-disk & RAM pressure advice
+  // 6. Orphaned .tmp files
+  if (orphanTmps.length > 0) {
+    findings.push({
+      severity: 'info',
+      code: 'ORPHAN_TMP_FILES',
+      message: `Found ${orphanTmps.length} orphaned .tmp file(s) in ~/.gemini (cleanable via \`disk-shield clean --include-tmp\`).`,
+    });
+  }
+
+  // 7. Single-disk & RAM pressure advice
   if (host.physicalDisks.length === 1) {
     findings.push({
       severity: 'info',
@@ -486,9 +663,13 @@ export function runDoctorAudit({ config, env = process.env, platform = process.p
       largestConversationDbMB: conversations.largestDbs[0]?.sizeMB ?? 0,
       largestWalMB: conversations.largestWals[0]?.sizeMB ?? 0,
       brainTotalMB: brain.totalMB,
+      brainMediaMB: brain.mediaMB,
+      brainMediaCount: brain.mediaCount,
       electronCacheTotalMB: round2(electronDirs.reduce((acc, d) => acc + d.sizeMB, 0)),
+      orphanTmpCount: orphanTmps.length,
     },
     taskLogs: taskLogs.slice(0, 15),
+    orphanTmps,
     conversations,
     brain,
     electronDirs,
@@ -502,8 +683,10 @@ export function runDoctorAudit({ config, env = process.env, platform = process.p
  */
 export function planSafeCleanup({
   productRoots,
+  env = process.env,
   staleDays = 7,
   includeHeavyStaging = false,
+  includeOrphanTmp = false,
   minStagingMB = 25,
   activeProtectMinutes = 60,
 }) {
@@ -518,7 +701,6 @@ export function planSafeCleanup({
       if (!conv.isDirectory()) continue;
       const convDir = path.join(root.brainDir, conv.name);
 
-      // 1. Stale task-*.log files (always safe to remove once inactive & older than staleDays)
       const tasks = scanConversationTaskLogs(convDir);
       for (const task of tasks) {
         if (task.mtimeMs < staleCutoff && task.mtimeMs < activeCutoff) {
@@ -534,7 +716,6 @@ export function planSafeCleanup({
         }
       }
 
-      // 2. Optional heavy browser_sandbox/downloads or scratch folders in inactive conversations
       if (includeHeavyStaging) {
         const subTargets = [
           { kind: 'browser_downloads', dir: path.join(convDir, 'browser_sandbox', 'downloads') },
@@ -561,6 +742,22 @@ export function planSafeCleanup({
     }
   }
 
+  if (includeOrphanTmp) {
+    for (const tmp of scanOrphanTmpFiles(env)) {
+      if (tmp.mtimeMs < activeCutoff) {
+        candidates.push({
+          kind: 'orphan_tmp',
+          path: tmp.path,
+          isDir: false,
+          sizeBytes: tmp.sizeBytes,
+          sizeMB: tmp.sizeMB,
+          conversationId: 'global',
+          reason: 'Orphaned temporary file in ~/.gemini',
+        });
+      }
+    }
+  }
+
   candidates.sort((a, b) => b.sizeBytes - a.sizeBytes);
   const totalBytes = candidates.reduce((acc, c) => acc + c.sizeBytes, 0);
   return {
@@ -581,7 +778,6 @@ export function applySafeCleanup(candidates) {
     const normalized = path.resolve(item.path);
     const lower = normalized.toLowerCase();
 
-    // Hardcoded safety invariants — never touch conversation SQLite DBs or WALs
     if (
       lower.includes(`${path.sep}conversations${path.sep}`) ||
       lower.endsWith('.db') ||
@@ -592,9 +788,14 @@ export function applySafeCleanup(candidates) {
       continue;
     }
 
-    // Must reside inside a `brain` directory
-    if (!lower.includes(`${path.sep}brain${path.sep}`)) {
-      skipped.push({ ...item, skipReason: 'Outside brain directory' });
+    const isSafeBrainTarget = lower.includes(`${path.sep}brain${path.sep}`);
+    const isSafeGeminiTmp =
+      item.kind === 'orphan_tmp' &&
+      lower.endsWith('.tmp') &&
+      path.basename(path.dirname(normalized)).toLowerCase() === '.gemini';
+
+    if (!isSafeBrainTarget && !isSafeGeminiTmp) {
+      skipped.push({ ...item, skipReason: 'Outside permitted cleanup scope' });
       continue;
     }
 

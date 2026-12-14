@@ -10,11 +10,9 @@ export const DEFAULT_CONFIG = Object.freeze({
   // Thresholds in megabytes
   taskLogWarnMB: 2,
   taskLogCriticalMB: 10,
-  walWarnMB: 32,
+  walWarnMB: 16,
   wpnWalWarnMB: 20,
   brainBloatWarnMB: 500,
-  // PreInvocation check cadence (always checks on invocation 0 and every N invocations)
-  preInvocationInterval: 5,
   // Stale cleanup defaults
   staleDays: 7,
   cleanArtifactMinMB: 25,

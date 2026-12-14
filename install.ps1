@@ -1,6 +1,6 @@
-<#
+﻿<#
 .SYNOPSIS
-  Universal Windows installer for Antigravity Disk Shield.
+  Universal Windows installer for Antigravity Disk Shield (works with or without git).
   Works for Antigravity 2.0 Desktop, Antigravity IDE, and Antigravity CLI (agy).
 .EXAMPLE
   irm https://raw.githubusercontent.com/hweishenh/antigravity-disk-shield/main/install.ps1 | iex
@@ -9,6 +9,7 @@
 param(
     [string]$Workspace = "",
     [string]$RepoUrl = "https://github.com/hweishenh/antigravity-disk-shield.git",
+    [string]$ZipUrl = "https://github.com/hweishenh/antigravity-disk-shield/archive/refs/heads/main.zip",
     [string]$Branch = "main"
 )
 
@@ -30,7 +31,6 @@ if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
 
 New-Item -ItemType Directory -Force -Path $TargetBase | Out-Null
 
-# If running from a local git checkout, copy cleanly; otherwise git clone/pull
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 if ($ScriptDir -and (Test-Path (Join-Path $ScriptDir "plugin.json")) -and ((Resolve-Path $ScriptDir).Path -ne $TargetDir)) {
     if (Test-Path $TargetDir) { Remove-Item -Recurse -Force $TargetDir }
@@ -41,15 +41,29 @@ if ($ScriptDir -and (Test-Path (Join-Path $ScriptDir "plugin.json")) -and ((Reso
             Copy-Item -Recurse -Force $src (Join-Path $TargetDir $item)
         }
     }
-} elseif (Test-Path (Join-Path $TargetDir ".git")) {
+} elseif ((Get-Command git -ErrorAction SilentlyContinue) -and (Test-Path (Join-Path $TargetDir ".git"))) {
     Write-Host "[Disk Shield] Updating existing git clone..." -ForegroundColor Cyan
     git -C $TargetDir pull --ff-only origin $Branch
-} else {
+} elseif (Get-Command git -ErrorAction SilentlyContinue) {
     if (Test-Path $TargetDir) { Remove-Item -Recurse -Force $TargetDir }
     git clone --depth 1 --branch $Branch $RepoUrl $TargetDir
+} else {
+    Write-Host "[Disk Shield] git not found — downloading archive fallback..." -ForegroundColor Yellow
+    $tmpZip = Join-Path ([System.IO.Path]::GetTempPath()) "antigravity-disk-shield.zip"
+    $tmpExtract = Join-Path ([System.IO.Path]::GetTempPath()) ("antigravity-disk-shield-" + [guid]::NewGuid().ToString("N"))
+    try {
+        Invoke-WebRequest -Uri $ZipUrl -OutFile $tmpZip -UseBasicParsing
+        Expand-Archive -Path $tmpZip -DestinationPath $tmpExtract -Force
+        $extracted = Get-ChildItem $tmpExtract -Directory | Select-Object -First 1
+        if (Test-Path $TargetDir) { Remove-Item -Recurse -Force $TargetDir }
+        Move-Item -Path $extracted.FullName -Destination $TargetDir
+    } finally {
+        Remove-Item -Force -ErrorAction SilentlyContinue $tmpZip
+        Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $tmpExtract
+    }
 }
 
 Write-Host "[Disk Shield] Installed successfully!" -ForegroundColor Green
 Write-Host "Next steps:"
-Write-Host "  1. Antigravity Desktop / IDE / CLI discovers ~/.gemini/config/plugins/$PluginName automatically."
+Write-Host "  1. Antigravity Desktop / IDE / CLI discovers $TargetDir automatically."
 Write-Host "  2. Run a health check now: node `"$TargetDir\scripts\disk-shield.mjs`" doctor"

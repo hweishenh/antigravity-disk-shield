@@ -1,7 +1,7 @@
 {
   "name": "antigravity-disk-shield",
   "displayName": "Disk Shield",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Universal SSD wear and write-amplification protection for Antigravity Desktop, IDE, and CLI: guards noisy background commands, watches task-*.log and SQLite WAL bloat, and audits disk health across Windows, macOS, and Linux.",
   "logo": "assets/logo.svg",
   "author": {

@@ -59,7 +59,7 @@ test('PreToolUse hook emits strictly valid protojson keys and supports overwrite
   assert.equal(daemonStrict.decision, 'deny');
 });
 
-test('Watchdog hook performs zero disk writes when healthy and debounces bloat warnings', () => {
+test('Watchdog catches bloat immediately on invocationNum=1, writes zero bytes when healthy, and debounces', () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'disk-shield-hook-'));
   try {
     const convId = '11111111-2222-3333-4444-555555555555';
@@ -83,13 +83,13 @@ test('Watchdog hook performs zero disk writes when healthy and debounces bloat w
     const stateFile = path.join(artifactDir, 'scratch', '.disk_shield_state.json');
     assert.equal(fs.existsSync(stateFile), false, 'Healthy turns must perform zero state writes');
 
-    // Grow task log above 1 MB -> emits single systemMessage
+    // Grow task log above 1 MB right after tool call -> detected immediately on invocationNum=1!
     fs.writeFileSync(path.join(tasksDir, 'task-1.log'), Buffer.alloc(1.5 * 1024 * 1024, 'x'));
     const warn1 = runHook(
       WATCHDOG,
       {
         hookEventName: 'PreInvocation',
-        invocationNum: 0,
+        invocationNum: 1,
         conversationId: convId,
         artifactDirectoryPath: artifactDir,
       },
@@ -104,7 +104,7 @@ test('Watchdog hook performs zero disk writes when healthy and debounces bloat w
       WATCHDOG,
       {
         hookEventName: 'PreInvocation',
-        invocationNum: 5,
+        invocationNum: 2,
         conversationId: convId,
         artifactDirectoryPath: artifactDir,
       },
@@ -118,7 +118,7 @@ test('Watchdog hook performs zero disk writes when healthy and debounces bloat w
       WATCHDOG,
       {
         hookEventName: 'PreInvocation',
-        invocationNum: 0,
+        invocationNum: 3,
         conversationId: convId,
         artifactDirectoryPath: artifactDir,
       },
