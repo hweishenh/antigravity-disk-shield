@@ -70,15 +70,17 @@ function printDoctorHuman(report) {
   if (report.host.antigravityVersion) {
     console.log(`Version   : Antigravity ${report.host.antigravityVersion}`);
   }
+  if (typeof report.host.languageServerRamMB === 'number') {
+    console.log(`LS RAM    : ${report.host.languageServerRamMB} MB`);
+  }
   if (report.host.trimEnabled !== null) {
     console.log(`SSD TRIM  : ${report.host.trimEnabled ? 'Enabled' : 'Disabled'}`);
   }
   if (report.host.physicalDisks.length > 0) {
     console.log('Disks     :');
     for (const d of report.host.physicalDisks) {
-      console.log(
-        `  - ${d.FriendlyName || 'Disk'} (${d.BusType || 'Unknown'}, ${d.SizeGB || '?'} GB, ${d.HealthStatus || 'Unknown'})`,
-      );
+      const details = [d.BusType, d.SizeGB ? `${d.SizeGB} GB` : null, d.HealthStatus].filter(Boolean).join(', ');
+      console.log(`  - ${d.FriendlyName || 'Disk'}${details ? ` (${details})` : ''}`);
     }
   }
 
@@ -124,7 +126,7 @@ function printDoctorHuman(report) {
 }
 
 function cmdDoctor(flags, config) {
-  const report = runDoctorAudit({ config });
+  const report = runDoctorAudit({ config, fast: Boolean(flags.fast) });
   if (flags.json) {
     console.log(JSON.stringify(report, null, 2));
   } else {
@@ -143,7 +145,7 @@ function cmdIO(flags) {
     console.log(`  ${res.note}`);
     return;
   }
-  console.log(`  Antigravity Processes : ${res.processCount} (Total RAM: ${res.totalRamMB} MB)`);
+  console.log(`  Antigravity Processes : ${res.processCount} (Total RAM: ${res.totalRamMB} MB, language_server: ${res.languageServerRamMB ?? 'N/A'} MB)`);
   console.log(`  Renderer WriteTransfer: ${res.rendererWriteGB} GB`);
   console.log(`  GPU Proc ReadTransfer : ${res.gpuReadGB} GB`);
   console.log(`  language_server Write : ${res.languageServerWriteMB} MB`);
@@ -421,7 +423,7 @@ async function main() {
     default:
       console.log(`Antigravity Disk Shield CLI
 Usage:
-  node scripts/disk-shield.mjs doctor [--json]
+  node scripts/disk-shield.mjs doctor [--fast] [--json]
   node scripts/disk-shield.mjs io [--json]
   node scripts/disk-shield.mjs watch [--interval 2] [--duration 20]
   node scripts/disk-shield.mjs clean [--stale-days 7] [--include-staging] [--include-tmp] [--min-mb 25] [--apply]

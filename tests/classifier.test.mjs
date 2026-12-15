@@ -105,6 +105,29 @@ test('flags unbounded PowerShell Select-String and Get-ChildItem -Recurse', () =
   assert.equal(dirS.code, 'UNBOUNDED_TREE_DUMP');
 });
 
+test('eliminates false positives on quoted literals, commit messages, finite timeouts, and bounded rg', () => {
+  const mustBeSafe = [
+    'git commit -m "fix npm run dev and tail -f bug"',
+    'echo "Run npm run dev to start"',
+    'Write-Output "vite --watch and Get-Content -Wait"',
+    'gh release create v1.0.0 --notes "handles npm run dev and ping -t"',
+    'node -e "console.log(\'vite --watch\')"',
+    'timeout 10 tail -f app.log',
+    'gtimeout 5 npm run dev',
+    'rg --stats "TODO" src/',
+    'rg -q "needle" src/',
+  ];
+  for (const cmd of mustBeSafe) {
+    const res = classifyCommand({ command: cmd, isDaemon: false });
+    assert.equal(res.risk, 'none', `Expected ZERO false positive for: ${cmd}, got ${res.code}`);
+  }
+
+  // Wrapper prefixes like `sudo`, `env`, `npx`, `cd &&` MUST still be detected when unredirected!
+  assert.equal(classifyCommand({ command: 'cd app && npm run dev' }).risk, 'high');
+  assert.equal(classifyCommand({ command: 'sudo tail -f /var/log/syslog' }).risk, 'high');
+  assert.equal(classifyCommand({ command: 'env PORT=3000 npm run dev' }).risk, 'high');
+});
+
 test('auto-bounds simple standalone ripgrep and respects bypass tag', () => {
   const res = classifyCommand({ command: 'rg "LogProgress" src/', autoBoundRipgrep: true });
   assert.equal(res.risk, 'medium');

@@ -13,6 +13,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   walWarnMB: 16,
   wpnWalWarnMB: 20,
   brainBloatWarnMB: 500,
+  languageServerRamWarnMB: 2048,
   // Stale cleanup defaults
   staleDays: 7,
   cleanArtifactMinMB: 25,
@@ -28,24 +29,25 @@ export function getConfigPath(env = process.env) {
   return path.join(os.homedir(), '.gemini', 'config', 'disk-shield.json');
 }
 
+/**
+ * Single-syscall config loader (no redundant existsSync before readFileSync).
+ */
 export function loadConfig(env = process.env) {
   const config = { ...DEFAULT_CONFIG };
   const configPath = getConfigPath(env);
 
   try {
-    if (fs.existsSync(configPath)) {
-      const raw = fs.readFileSync(configPath, 'utf8');
-      const parsed = JSON.parse(raw);
-      if (parsed && typeof parsed === 'object') {
-        for (const key of Object.keys(DEFAULT_CONFIG)) {
-          if (key in parsed && parsed[key] !== undefined) {
-            config[key] = parsed[key];
-          }
+    const raw = fs.readFileSync(configPath, 'utf8').replace(/^\uFEFF/, '');
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object') {
+      for (const key of Object.keys(DEFAULT_CONFIG)) {
+        if (key in parsed && parsed[key] !== undefined) {
+          config[key] = parsed[key];
         }
       }
     }
   } catch {
-    // Fail open to defaults if user config is malformed
+    // Missing or malformed config -> fail open cleanly to defaults
   }
 
   if (env.DISK_SHIELD_MODE && ['guard', 'strict', 'audit', 'off'].includes(env.DISK_SHIELD_MODE)) {

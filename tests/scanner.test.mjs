@@ -10,6 +10,8 @@ import {
   formatDeltaBytes,
   planSafeCleanup,
   projectHourlyRewriteGB,
+  scanBrainAndTaskLogsSinglePass,
+  scanConversations,
 } from '../scripts/lib/scanner.mjs';
 
 test('projects O_TRUNC hourly write amplification and formats byte deltas cleanly', () => {
@@ -73,6 +75,35 @@ test('multi-product discovery finds all roots, cleans stale logs & orphan .tmp, 
     assert.equal(fs.existsSync(oldTaskPath), false);
     assert.equal(fs.existsSync(orphanTmp), false);
     assert.equal(fs.existsSync(dbPath), true);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('single-pass brain scanner and WAL starvation ratio detector work accurately', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'disk-shield-wal-'));
+  try {
+    const desktopRoot = path.join(tmpDir, 'antigravity');
+    const convsDir = path.join(desktopRoot, 'conversations');
+    const taskPath = path.join(desktopRoot, 'brain', 'c1', '.system_generated', 'tasks', 'task-1.log');
+    const imgPath = path.join(desktopRoot, 'brain', 'c1', 'shot.png');
+    fs.mkdirSync(convsDir, { recursive: true });
+    fs.mkdirSync(path.dirname(taskPath), { recursive: true });
+
+    // Create 1 MB .db + 5 MB .db-wal (ratio 5x >= 2x & >= 4 MB -> starved!)
+    fs.writeFileSync(path.join(convsDir, 'c1.db'), Buffer.alloc(1 * 1024 * 1024, 1));
+    fs.writeFileSync(path.join(convsDir, 'c1.db-wal'), Buffer.alloc(5 * 1024 * 1024, 2));
+    fs.writeFileSync(taskPath, 'log line\n');
+    fs.writeFileSync(imgPath, Buffer.alloc(2048, 3));
+
+    const roots = discoverProductRoots({ env: { GEMINI_HOME: tmpDir } });
+    const convScan = scanConversations(roots);
+    assert.equal(convScan.starvedWals.length, 1);
+    assert.equal(convScan.starvedWals[0].walToDbRatio, 5);
+
+    const singlePass = scanBrainAndTaskLogsSinglePass(roots);
+    assert.equal(singlePass.taskLogs.length, 1);
+    assert.equal(singlePass.brain.mediaCount, 1);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

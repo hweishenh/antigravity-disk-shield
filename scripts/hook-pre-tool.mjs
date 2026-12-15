@@ -1,19 +1,29 @@
 #!/usr/bin/env node
 /**
- * Antigravity Disk Shield — PreToolUse hook for `run_command`.
+ * Antigravity Disk Shield — PreToolUse hook for `run_command` (v1.3.0).
  *
- * Strictly emits protojson-compatible PreToolUse output:
- *   { "decision": "allow" | "ask" | "deny", "reason"?: string, "overwrite"?: object }
+ * Reliability guarantees:
+ * - Caps stdin at 2 MB and strips UTF-8 BOM so gigantic/malformed payloads never stall.
+ * - Strictly emits protojson-compatible PreToolUse keys ONLY (`decision`, `reason`, `overwrite`).
+ * - Always exits 0 with valid JSON (`{"decision":"allow"}` on unexpected errors).
  */
 import { loadConfig } from './lib/config.mjs';
 import { classifyCommand, extractCommandArgs } from './lib/classifier.mjs';
 
-async function readStdin() {
-  let data = '';
+const MAX_STDIN_BYTES = 2 * 1024 * 1024;
+
+async function readBoundedStdin() {
+  const chunks = [];
+  let total = 0;
   for await (const chunk of process.stdin) {
-    data += chunk;
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    total += buf.length;
+    if (total > MAX_STDIN_BYTES) {
+      return null; // Fail open on abnormally large payload
+    }
+    chunks.push(buf);
   }
-  return data;
+  return Buffer.concat(chunks).toString('utf8').replace(/^\uFEFF/, '');
 }
 
 export function evaluatePreToolPayload(payload, config = loadConfig()) {
@@ -42,7 +52,7 @@ export function evaluatePreToolPayload(payload, config = loadConfig()) {
   if (verdict.safeOverwrite && config.autoBoundRipgrep) {
     return {
       decision: 'allow',
-      reason: `[Disk Shield] Auto-bounded ripgrep output (--max-columns 300 --max-filesize 2M) to prevent task-*.log bloat.`,
+      reason: '[Disk Shield] Auto-bounded ripgrep output (--max-columns 300 --max-filesize 2M) to keep task logs lean.',
       overwrite: {
         [commandKey]: verdict.safeOverwrite,
       },
@@ -60,17 +70,16 @@ export function evaluatePreToolPayload(payload, config = loadConfig()) {
 
 async function main() {
   try {
-    const raw = await readStdin();
-    if (!raw.trim()) {
-      process.stdout.write(JSON.stringify({ decision: 'allow' }));
+    const raw = await readBoundedStdin();
+    if (!raw || !raw.trim()) {
+      process.stdout.write('{"decision":"allow"}');
       return;
     }
     const payload = JSON.parse(raw);
     const result = evaluatePreToolPayload(payload, loadConfig());
     process.stdout.write(JSON.stringify(result));
   } catch {
-    // Fail open on unexpected parse/runtime errors
-    process.stdout.write(JSON.stringify({ decision: 'allow' }));
+    process.stdout.write('{"decision":"allow"}');
   }
 }
 

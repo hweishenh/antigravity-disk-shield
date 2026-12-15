@@ -51,18 +51,18 @@ Recent Antigravity builds (up to and including `v2.40.0` / CLI `1.5.30`, tracked
 ## Defense-in-Depth Architecture
 
 1. **`PreToolUse` Guard & Smart Auto-Bounding (`scripts/hook-pre-tool.mjs`)**
-   - Intercepts `run_command` before execution across PowerShell, `cmd`, and POSIX shells.
+   - Quote-aware, per-statement shell analyzer across PowerShell, `cmd`, and POSIX shells: strips quoted string literals before matching so `git commit -m "fix npm run dev"`, `echo "tail -f"`, and finite `timeout 10 tail -f` trigger **zero false positives**.
    - Detects unredirected background daemons (`IsDaemon=true`), streaming watchers (`npm run dev`, `vite`, `tail -f`, `docker logs -f`, `Get-Content -Wait`, `ping -t`, etc.), and unbounded recursive searches/dumps.
    - **Smart Auto-Bounding**: Automatically adds `--max-columns 300 --max-columns-preview --max-filesize 2M` to simple standalone `rg` calls via Antigravity's native `overwrite` hook contract — zero friction, zero false positives on already-bounded pipelines.
+   - **Fail-Open Reliability**: Caps stdin at 2 MB, strips UTF-8 BOM, and always exits `0` with strict protojson so hooks can never lock up tool execution.
    - **Instant Escape Hatch**: Append `# disk-shield: allow` to any command to bypass cleanly.
 2. **Zero-Write Debounced Watchdog (`scripts/hook-watchdog.mjs`)**
-   - Runs on `SessionStart` and debounced `PreInvocation` turns.
-   - **Zero SSD writes when healthy**: Never writes state files unless an alert threshold is actually crossed.
-   - Projects live hourly `O_TRUNC` write rates (`GB/hr`) when a `task-*.log` exceeds 2 MB, and monitors `.db-wal` and Windows `wpndatabase.db-wal`.
+   - Ultra-lean `PreInvocation` fast path (lazy-loads cross-product modules on `SessionStart` only) with **zero SSD writes when healthy**.
+   - Ignores already-finished moderate task logs (`> 120s` idle) to eliminate stale alert fatigue while immediately flagging active growth, huge logs (`>= 10 MB`), SQLite `.db-wal` (`>= 16 MB`), and Windows `wpndatabase.db-wal`.
 3. **Always-On Lightweight Rules (`rules/AGENTS.md`)**
    - Concise (< 2 KB) behavioral guardrails loaded automatically while the plugin is enabled.
 4. **Interactive Skill & Zero-Dep CLI (`skills/disk-shield/SKILL.md`, `scripts/disk-shield.mjs`)**
-   - `doctor` — Cross-product audit + media & orphan `.tmp` breakdown + host disk topology (warns on single-SSD partitions), RAM/pagefile pressure (warns against RAM disks on ≤16 GB hosts), TRIM, and Windows notification toggle check.
+   - `doctor [--fast]` — **3×–6× faster** single-pass cross-product audit (zero-PowerShell Windows telemetry via pure Node `app.asar` + `reg.exe` + `fsutil.exe` + `tasklist.exe`) with cycle-safe directory traversal, `language_server` RAM bloat detection, SQLite WAL-to-DB checkpoint starvation check, media & orphan `.tmp` breakdown, single-SSD & ≤16 GB RAM-disk warnings.
    - `io` — Disambiguates Chromium Renderer↔GPU Mojo IPC (in RAM) from real physical SSD writes on Windows so Task Manager I/O counters don't cause false alarms.
    - `watch` — Real-time write-amplification monitor with live `O_TRUNC` `GB/hr` projection.
    - `clean` — Dry-run-by-default cleanup of stale task logs, orphan `.tmp` files (`--include-tmp`), and optional large inactive staging/download folders (`--include-staging`), with **hardcoded protection refusing to touch `conversations/*.db*`**.

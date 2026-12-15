@@ -51,18 +51,18 @@
 ## 四层原创纵深防护
 
 1. **`PreToolUse` 智能拦截与自动限流（`scripts/hook-pre-tool.mjs`）**
-   - 同时识别 PowerShell、`cmd` 与 Bash/Zsh 语法，精准区分已限流/已重定向的安全命令（零误报）。
+   - **引号感知 + 逐句解析**：匹配前先剥离单双引号字符串字面量，彻底消除 `git commit -m "fix npm run dev"`、`echo "tail -f"`、`timeout 10 tail -f` 等场景误报；同时识别 PowerShell、`cmd` 与 Bash/Zsh。
    - 自动拦截未重定向的后台守护进程（`IsDaemon=true`）与高刷屏监听命令（`npm run dev`、`vite`、`tail -f`、`docker logs -f`、`Get-Content -Wait`、`ping -t` 等）。
    - **智能自动重写（`overwrite`）**：对无边界的独立 `rg` 搜索自动补全 `--max-columns 300 --max-columns-preview --max-filesize 2M`，无感防爆盘。
+   - **高可靠 Fail-Open 护栏**：限制 stdin 上限 2 MB、自动剥离 UTF-8 BOM、严格输出合法 protojson 并保证退出码为 `0`，绝不卡死 Agent 工具调用。
    - 任何命令末尾加 `# disk-shield: allow` 即可单次放行。
 2. **零写入防抖看门狗（`scripts/hook-watchdog.mjs`）**
-   - 挂载 `SessionStart` 与按频次防抖的 `PreInvocation`。
-   - **健康轮次 0 字节写入**：未触发告警时绝不写状态文件，绝不让“护盘插件自己写爆硬盘”。
-   - 实时监测 `task-*.log` 体积并估算 `O_TRUNC` 每小时写入放大（`GB/hr`），同时监控 `.db-wal` 与 Windows `wpndatabase.db-wal`。
+   - `PreInvocation` 极简快路径（仅在 `SessionStart` 懒加载跨客户端扫描模块），**健康轮次 0 字节写入**。
+   - 自动过滤已结束运行（空闲 > 120s）的普通大小任务日志，消除陈旧告警干扰；专注盯紧活跃增长日志、超大日志（`>= 10 MB`）、SQLite `.db-wal`（`>= 16 MB`）与 Windows `wpndatabase.db-wal`。
 3. **超轻量常驻规则（`rules/AGENTS.md`）**
    - 不足 2 KB 的精简规范，开启插件自动生效，引导 Agent 养成低写入放大习惯。
 4. **交互式诊断 Skill 与 CLI 工具箱（`skills/disk-shield/SKILL.md`、`scripts/disk-shield.mjs`）**
-   - `doctor`：全客户端健康体检 + 截图/视频媒体占用与残留 `.tmp` 统计 + 识别单盘多分区（提醒 C/D/E 同盘迁移无效）+ 识别内存压力（提醒 ≤16 GB 机器勿用内存盘）+ TRIM 与 Windows 通知状态检测。
+   - `doctor [--fast]`：**3×–6× 极速单趟全客户端体检**（Windows 零 PowerShell 架构：纯 Node 解析 `app.asar` + `reg.exe` + `fsutil.exe` + `tasklist.exe`），带循环链接/目录联接防死循环保护，涵盖 `language_server` 内存泄漏检测、SQLite WAL/DB 比例失衡（checkpoint 饥饿）检测、截图视频与 `.tmp` 统计、单盘多分区与 ≤16 GB 内存盘防踩坑提醒。
    - `io`：Windows 专属 **渲染进程↔GPU 内存管道 IPC 与真实物理写盘甄别**，避免被任务管理器里动辄数 GB 的管道流量误导。
    - `watch`：实时监控日志/WAL 增长并估算 `O_TRUNC` 每小时写入放大（`GB/hr`）。
    - `clean`：默认仅预览（dry-run），支持清理陈旧任务日志、残留 `.tmp`（`--include-tmp`）及大型非活跃下载/暂存目录（`--include-staging`），**代码级硬保护绝不触碰 `conversations/*.db*` 数据库**。

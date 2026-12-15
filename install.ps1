@@ -31,22 +31,41 @@ if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
 
 New-Item -ItemType Directory -Force -Path $TargetBase | Out-Null
 
-$ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
-if ($ScriptDir -and (Test-Path (Join-Path $ScriptDir "plugin.json")) -and ((Resolve-Path $ScriptDir).Path -ne $TargetDir)) {
-    if (Test-Path $TargetDir) { Remove-Item -Recurse -Force $TargetDir }
-    New-Item -ItemType Directory -Force -Path $TargetDir | Out-Null
+function Sync-PluginFiles {
+    param([string]$SourceRoot, [string]$DestRoot)
+    New-Item -ItemType Directory -Force -Path $DestRoot | Out-Null
     foreach ($item in @("plugin.json", "hooks.json", "LICENSE", "README.md", "README.zh-CN.md", "assets", "rules", "skills", "scripts")) {
-        $src = Join-Path $ScriptDir $item
-        if (Test-Path $src) {
-            Copy-Item -Recurse -Force $src (Join-Path $TargetDir $item)
+        $src = Join-Path $SourceRoot $item
+        if (-not (Test-Path $src)) { continue }
+        $dst = Join-Path $DestRoot $item
+        if (Test-Path $src -PathType Container) {
+            # Copy directory contents in-place so active Windows file watchers on parent folders never lock the upgrade
+            New-Item -ItemType Directory -Force -Path $dst | Out-Null
+            Copy-Item -Path (Join-Path $src "*") -Destination $dst -Recurse -Force
+        } else {
+            Copy-Item -Path $src -Destination $dst -Force
         }
     }
+}
+
+$ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+if ($ScriptDir -and (Test-Path (Join-Path $ScriptDir "plugin.json")) -and ((Resolve-Path $ScriptDir).Path -ne $TargetDir)) {
+    Sync-PluginFiles -SourceRoot $ScriptDir -DestRoot $TargetDir
 } elseif ((Get-Command git -ErrorAction SilentlyContinue) -and (Test-Path (Join-Path $TargetDir ".git"))) {
     Write-Host "[Disk Shield] Updating existing git clone..." -ForegroundColor Cyan
     git -C $TargetDir pull --ff-only origin $Branch
 } elseif (Get-Command git -ErrorAction SilentlyContinue) {
-    if (Test-Path $TargetDir) { Remove-Item -Recurse -Force $TargetDir }
-    git clone --depth 1 --branch $Branch $RepoUrl $TargetDir
+    if (Test-Path $TargetDir) {
+        $tmpClone = Join-Path ([System.IO.Path]::GetTempPath()) ("antigravity-disk-shield-git-" + [guid]::NewGuid().ToString("N"))
+        try {
+            git clone --depth 1 --branch $Branch $RepoUrl $tmpClone
+            Sync-PluginFiles -SourceRoot $tmpClone -DestRoot $TargetDir
+        } finally {
+            Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $tmpClone
+        }
+    } else {
+        git clone --depth 1 --branch $Branch $RepoUrl $TargetDir
+    }
 } else {
     Write-Host "[Disk Shield] git not found — downloading archive fallback..." -ForegroundColor Yellow
     $tmpZip = Join-Path ([System.IO.Path]::GetTempPath()) "antigravity-disk-shield.zip"
@@ -55,8 +74,7 @@ if ($ScriptDir -and (Test-Path (Join-Path $ScriptDir "plugin.json")) -and ((Reso
         Invoke-WebRequest -Uri $ZipUrl -OutFile $tmpZip -UseBasicParsing
         Expand-Archive -Path $tmpZip -DestinationPath $tmpExtract -Force
         $extracted = Get-ChildItem $tmpExtract -Directory | Select-Object -First 1
-        if (Test-Path $TargetDir) { Remove-Item -Recurse -Force $TargetDir }
-        Move-Item -Path $extracted.FullName -Destination $TargetDir
+        Sync-PluginFiles -SourceRoot $extracted.FullName -DestRoot $TargetDir
     } finally {
         Remove-Item -Force -ErrorAction SilentlyContinue $tmpZip
         Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $tmpExtract

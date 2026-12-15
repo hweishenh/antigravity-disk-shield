@@ -59,6 +59,25 @@ test('PreToolUse hook emits strictly valid protojson keys and supports overwrite
   assert.equal(daemonStrict.decision, 'deny');
 });
 
+test('hooks fail open cleanly on malformed JSON, UTF-8 BOM, and empty stdin', () => {
+  const runRaw = (script, input) => {
+    const res = spawnSync(process.execPath, [script], { input, encoding: 'utf8' });
+    assert.equal(res.status, 0, `Hook must exit 0 even on bad input: ${res.stderr}`);
+    return JSON.parse(res.stdout);
+  };
+
+  assert.deepEqual(runRaw(PRE_TOOL, ''), { decision: 'allow' });
+  assert.deepEqual(runRaw(PRE_TOOL, '{not valid json'), { decision: 'allow' });
+  assert.deepEqual(
+    runRaw(PRE_TOOL, '\uFEFF{"hookEventName":"PreToolUse","toolCall":{"id":"b1","name":"run_command","args":{"CommandLine":"git status"}}}'),
+    { decision: 'allow' },
+  );
+
+  assert.deepEqual(runRaw(WATCHDOG, ''), {});
+  assert.deepEqual(runRaw(WATCHDOG, '{broken'), {});
+  assert.deepEqual(runRaw(WATCHDOG, '\uFEFF{"hookEventName":"PreInvocation","invocationNum":0}'), {});
+});
+
 test('Watchdog catches bloat immediately on invocationNum=1, writes zero bytes when healthy, and debounces', () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'disk-shield-hook-'));
   try {
