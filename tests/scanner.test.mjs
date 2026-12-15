@@ -22,11 +22,14 @@ test('projects O_TRUNC hourly write amplification and formats byte deltas cleanl
   assert.equal(formatDeltaBytes(2 * 1024 * 1024), '+2 MB');
 });
 
-test('version classifier distinguishes affected, unverified, and unknown builds honestly', () => {
+test('version classifier distinguishes affected, fixed, and unknown builds across Desktop and CLI tracks', () => {
+  assert.equal(classifyIssue1641Version('1.5.11'), 'affected');
   assert.equal(classifyIssue1641Version('1.5.30'), 'affected');
+  assert.equal(classifyIssue1641Version('1.5.31'), 'fixed');
+  assert.equal(classifyIssue1641Version('1.6.0'), 'fixed');
   assert.equal(classifyIssue1641Version('2.40.0'), 'affected');
-  assert.equal(classifyIssue1641Version('2.40.1'), 'unverified');
-  assert.equal(classifyIssue1641Version('2.41.0'), 'unverified');
+  assert.equal(classifyIssue1641Version('2.40.1'), 'fixed');
+  assert.equal(classifyIssue1641Version('v2.41.1'), 'fixed');
   assert.equal(classifyIssue1641Version(null), 'unknown');
 });
 

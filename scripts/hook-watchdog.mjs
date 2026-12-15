@@ -50,14 +50,23 @@ export function evaluateWatchdogPayload(payload, config = loadConfig(), env = pr
   const sigParts = [];
 
   // 1. Check active conversation task-*.log bloat (fast O(tasks) stat on every PreInvocation & SessionStart)
+  // Ignore already-finished moderate logs (>120s idle) unless they cross taskLogCriticalMB
   const localTasks = scanConversationTaskLogs(artifactDir);
-  const bloatedLocal = localTasks.filter((t) => t.sizeMB >= config.taskLogWarnMB);
+  const bloatedLocal = localTasks.filter(
+    (t) =>
+      (t.sizeMB >= config.taskLogWarnMB && t.ageSeconds <= 120) ||
+      t.sizeMB >= config.taskLogCriticalMB,
+  );
   if (bloatedLocal.length > 0) {
     const top = bloatedLocal[0];
     const bucket = computeAlertBucket(top.sizeMB, config.taskLogWarnMB);
     sigParts.push(`task:${top.name}:b${bucket}`);
+    const activityNote =
+      top.ageSeconds <= 120
+        ? `actively written ${top.ageSeconds}s ago (up to ~${top.projectedGBPerHour} GB/hr on unpatched O_TRUNC builds)`
+        : `finished ${top.ageSeconds}s ago — consider cleaning large output logs`;
     alerts.push(
-      `- Active task log \`${top.name}\` is **${top.sizeMB} MB** (last modified ${top.ageSeconds}s ago). If still producing output under the LogProgress O_TRUNC bug, this can write up to **~${top.projectedGBPerHour} GB/hr** to SSD. Stop the background task or redirect its stdout to an external log file.`,
+      `- Task log \`${top.name}\` is **${top.sizeMB} MB** (${activityNote}). Redirect chatty commands to external log files to keep task buffers lean.`,
     );
   }
 

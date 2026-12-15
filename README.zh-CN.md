@@ -26,8 +26,8 @@
 
 | 反重力产品 | 已验证 / 适配版本 | 自动发现的数据目录 | 生命周期 Hooks | 常驻 Rules | 交互式 Skill 与 CLI |
 | :--- | :--- | :--- | :---: | :---: | :---: |
-| **Antigravity 2.0 桌面端** | 已在 **`v2.40.0`** 实测通过（适配支持原生 `plugin.json` / `hooks.json` 的 `v2.x` 版本） | `~/.gemini/antigravity/` | 支持 | 支持 | 支持 |
-| **Antigravity CLI (`agy`)** | 适配 **`v1.5.x`**（如 `1.5.11`–`1.5.30`）及使用 `~/.gemini/config/plugins/` 的后续版本 | `~/.gemini/antigravity-cli/` | 支持 | 支持 | 支持 |
+| **Antigravity 2.0 桌面端** | 已在 **`v2.40.0` 与 `v2.41.1`** 实测通过（适配支持原生 `plugin.json` / `hooks.json` 的 `v2.x` 版本） | `~/.gemini/antigravity/` | 支持 | 支持 | 支持 |
+| **Antigravity CLI (`agy`)** | 适配 **`v1.5.x`**（`1.5.11`–`1.5.31+`）及使用 `~/.gemini/config/plugins/` 的后续版本 | `~/.gemini/antigravity-cli/` | 支持 | 支持 | 支持 |
 | **Antigravity IDE** | 适配使用 `~/.gemini/antigravity-ide/` 及标准自定义插件目录的版本 | `~/.gemini/antigravity-ide/` | 支持 | 支持 | 支持 |
 | **自定义 / 工作区** | 支持 `.agents/plugins/` 或 `ANTIGRAVITY_DATA_DIR` 的任意版本 | `ANTIGRAVITY_DATA_DIR` / `.agents/` | 支持 | 支持 | 支持 |
 
@@ -38,8 +38,8 @@
 
 | Antigravity 版本 | Issue #1641（`LogProgress` `O_TRUNC` 全量覆写）状态 | 使用建议 |
 | :--- | :--- | :--- |
-| **桌面端 / `language_server` `<= 2.40.0`**<br>**CLI `1.5.11` – `1.5.30`** | **确认受影响** | 保持 Disk Shield 开启（`guard` 或 `strict` 模式）。 |
-| **未来新版本（`> 2.40.0`）** | **待官方确认（`unverified`）** | 升级后先用 `disk-shield check-bug` 与 `disk-shield watch` 实测确认是否已修复，再决定是否调低拦截级别。 |
+| **桌面端 / `language_server` `<= 2.40.0`**<br>**CLI `<= 1.5.30`** | **确认受影响（`O_TRUNC` 全量覆写）** | 建议尽快升级 Antigravity，并保持 Disk Shield 开启（`guard` 或 `strict` 模式）。 |
+| **桌面端 `>= 2.40.1`** *（已在 **`v2.41.1`** 实测验证通过）*<br>**CLI `>= 1.5.31`** | **官方已修复（改为 `O_APPEND` / `FILE_APPEND_DATA`）** | 恶性 `task-*.log` 二次方暴写已解决；建议保留 Disk Shield 继续提供 SQLite `.db-wal` 监控、Windows `wpndatabase.db-wal` 加固、防刷屏限流、`disk-shield io` 真假写盘甄别与 `brain/` 安全清理。 |
 
 > **关于后续反重力软件版本更新的维护说明**：
 > - 随着 Google Antigravity 持续迭代，未来版本可能会调整 `LogProgress` 日志机制、插件/Hook 协议字段或本地目录结构。本仓库会随官方新版本持续跟进适配（版本判定规则位于 `scripts/lib/scanner.mjs` 的 `classifyIssue1641Version`，后续官方修复后可在此同步更新）。
@@ -66,7 +66,7 @@
    - `io`：Windows 专属 **渲染进程↔GPU 内存管道 IPC 与真实物理写盘甄别**，避免被任务管理器里动辄数 GB 的管道流量误导。
    - `watch`：实时监控日志/WAL 增长并估算 `O_TRUNC` 每小时写入放大（`GB/hr`）。
    - `clean`：默认仅预览（dry-run），支持清理陈旧任务日志、残留 `.tmp`（`--include-tmp`）及大型非活跃下载/暂存目录（`--include-staging`），**代码级硬保护绝不触碰 `conversations/*.db*` 数据库**。
-   - `check-bug`：严谨三态版本判定（`affected` / `unverified` / `unknown`），不盲目假设未验证的新版本已修复。
+   - `check-bug`：双轨道三态版本判定（`affected` / `fixed` / `unknown`），精准识别桌面端 `>= 2.40.1` 与 CLI `>= 1.5.31` 的官方修复状态。
    - `harden`：按 Windows / macOS / Linux 输出针对性系统加固命令，支持 Windows 免管理员一键关闭 Antigravity 系统通知（`--disable-win-notifications`）。
    - `config`：自由切换策略模式（`guard` / `strict` / `audit` / `off`）。
 

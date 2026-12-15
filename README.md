@@ -26,8 +26,8 @@ Recent Antigravity builds (up to and including `v2.40.0` / CLI `1.5.30`, tracked
 
 | Antigravity Product | Tested / Supported Versions | Auto-Discovered Data Root | Hooks | Always-On Rules | Interactive Skill & CLI |
 | :--- | :--- | :--- | :---: | :---: | :---: |
-| **Antigravity 2.0 (Desktop)** | Verified on **`v2.40.0`** (compatible with `v2.x` supporting native `plugin.json` / `hooks.json`) | `~/.gemini/antigravity/` | Yes | Yes | Yes |
-| **Antigravity CLI (`agy`)** | Compatible with **`v1.5.x`** (e.g. `1.5.11`–`1.5.30`) and newer builds using `~/.gemini/config/plugins/` | `~/.gemini/antigravity-cli/` | Yes | Yes | Yes |
+| **Antigravity 2.0 (Desktop)** | Verified on **`v2.40.0` & `v2.41.1`** (compatible with `v2.x` supporting native `plugin.json` / `hooks.json`) | `~/.gemini/antigravity/` | Yes | Yes | Yes |
+| **Antigravity CLI (`agy`)** | Compatible with **`v1.5.x`** (`1.5.11`–`1.5.31+`) and newer builds using `~/.gemini/config/plugins/` | `~/.gemini/antigravity-cli/` | Yes | Yes | Yes |
 | **Antigravity IDE** | Compatible with builds using `~/.gemini/antigravity-ide/` & standard customization roots | `~/.gemini/antigravity-ide/` | Yes | Yes | Yes |
 | **Custom / Workspace** | Any version supporting `.agents/plugins/` or `ANTIGRAVITY_DATA_DIR` | `ANTIGRAVITY_DATA_DIR` / `.agents/` | Yes | Yes | Yes |
 
@@ -38,8 +38,8 @@ Recent Antigravity builds (up to and including `v2.40.0` / CLI `1.5.30`, tracked
 
 | Antigravity Version | Issue #1641 (`LogProgress` `O_TRUNC`) Status | Recommendation |
 | :--- | :--- | :--- |
-| **Desktop / `language_server` `<= 2.40.0`**<br>**CLI `1.5.11` – `1.5.30`** | **Affected** | Keep Disk Shield enabled (`guard` or `strict` mode). |
-| **Future Releases (`> 2.40.0`)** | **Unverified until officially confirmed** | Run `disk-shield check-bug` and `disk-shield watch` to verify empirically before turning off `PreToolUse` guards. |
+| **Desktop / `language_server` `<= 2.40.0`**<br>**CLI `<= 1.5.30`** | **Affected (`O_TRUNC` full rewrite)** | Upgrade Antigravity immediately and keep Disk Shield enabled (`guard` or `strict` mode). |
+| **Desktop `>= 2.40.1`** *(empirically verified on **`v2.41.1`**)*<br>**CLI `>= 1.5.31`** | **Fixed upstream (`O_APPEND` / `FILE_APPEND_DATA`)** | Quadratic `task-*.log` rewrite bug is resolved. Keep Disk Shield enabled for SQLite `.db-wal` monitoring, Windows `wpndatabase.db-wal` hardening, noisy-command hygiene, `disk-shield io` diagnostics, and safe `brain/` cleanup. |
 
 > **Note on Future Antigravity Updates**:
 > - Because Antigravity evolves rapidly, future releases may change `LogProgress` behavior, plugin manifest/hook schemas, or local directory layouts. This repository will track new Antigravity releases and update compatibility rules accordingly (version thresholds live in `scripts/lib/scanner.mjs` -> `classifyIssue1641Version`).
@@ -66,7 +66,7 @@ Recent Antigravity builds (up to and including `v2.40.0` / CLI `1.5.30`, tracked
    - `io` — Disambiguates Chromium Renderer↔GPU Mojo IPC (in RAM) from real physical SSD writes on Windows so Task Manager I/O counters don't cause false alarms.
    - `watch` — Real-time write-amplification monitor with live `O_TRUNC` `GB/hr` projection.
    - `clean` — Dry-run-by-default cleanup of stale task logs, orphan `.tmp` files (`--include-tmp`), and optional large inactive staging/download folders (`--include-staging`), with **hardcoded protection refusing to touch `conversations/*.db*`**.
-   - `check-bug` — Honest 3-state Issue #1641 version check (`affected` / `unverified` / `unknown`).
+   - `check-bug` — 3-state Issue #1641 version check (`affected` / `fixed` / `unknown`) covering both Desktop (`>= 2.40.1`) and CLI (`>= 1.5.31`) tracks.
    - `harden` — OS-specific SSD hardening checklist + one-click Windows notification toggle (`--disable-win-notifications`).
    - `config` — Switch policy modes (`guard` | `strict` | `audit` | `off`) or thresholds.
 

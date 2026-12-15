@@ -506,29 +506,42 @@ $ver = if (Test-Path $exe) { (Get-Item $exe).VersionInfo.FileVersion } else { $n
 
 /**
  * Classifies an installed Antigravity version string against GitHub Issue #1641
- * without falsely claiming unverified future versions are patched.
+ * (LogProgress O_TRUNC full-buffer rewrite -> fixed with O_APPEND in Desktop >= 2.40.1 / CLI >= 1.5.31).
  *
- * Returns: 'affected' | 'unverified' | 'unknown'
+ * Returns: 'affected' | 'fixed' | 'unknown'
  */
 export function classifyIssue1641Version(versionStr) {
   if (!versionStr) return 'unknown';
   const parts = String(versionStr)
     .trim()
+    .replace(/^v/i, '')
     .split('.')
     .map((p) => Number.parseInt(p, 10));
   if (parts.length < 2 || parts.some((n) => Number.isNaN(n))) return 'unknown';
   const [major, minor, patch = 0] = parts;
-  if (major < 2) return 'affected';
-  if (major === 2 && (minor < 40 || (minor === 40 && patch === 0))) return 'affected';
-  return 'unverified';
+
+  // CLI track (1.x): fixed in 1.5.31+
+  if (major === 1) {
+    if (minor < 5 || (minor === 5 && patch <= 30)) return 'affected';
+    return 'fixed';
+  }
+  // Pre-1.0 builds
+  if (major < 1) return 'affected';
+
+  // Desktop / language_server track (2.x+): fixed in 2.40.1+ (empirically verified on 2.41.1)
+  if (major === 2 && (minor < 40 || (minor === 40 && patch === 0))) {
+    return 'affected';
+  }
+  return 'fixed';
 }
 
 /**
- * Backwards-compatible boolean helper: true when confirmed affected, null otherwise.
+ * Backwards-compatible boolean helper: true when confirmed affected, false when fixed, null when unknown.
  */
 export function isKnownAffectedVersion(versionStr) {
   const status = classifyIssue1641Version(versionStr);
   if (status === 'affected') return true;
+  if (status === 'fixed') return false;
   return null;
 }
 
@@ -556,13 +569,13 @@ export function runDoctorAudit({ config, env = process.env, platform = process.p
     findings.push({
       severity: 'warn',
       code: 'AFFECTED_VERSION',
-      message: `Installed Antigravity v${host.antigravityVersion} is in the range affected by the LogProgress O_TRUNC task-log rewrite bug (GitHub Issue #1641). Keep Disk Shield hooks enabled until an upstream fix ships.`,
+      message: `Installed Antigravity v${host.antigravityVersion} is affected by the LogProgress O_TRUNC task-log rewrite bug (GitHub Issue #1641). Upgrade to Desktop >= 2.40.1 / CLI >= 1.5.31 and keep Disk Shield hooks enabled.`,
     });
-  } else if (versionStatus === 'unverified') {
+  } else if (versionStatus === 'fixed') {
     findings.push({
-      severity: 'info',
-      code: 'UNVERIFIED_VERSION',
-      message: `Installed Antigravity v${host.antigravityVersion} is newer than 2.40.0. Verify upstream Issue #1641 fix status or test with \`disk-shield watch\` before disabling hooks.`,
+      severity: 'ok',
+      code: 'ISSUE_1641_FIXED',
+      message: `Installed Antigravity v${host.antigravityVersion} includes the upstream Issue #1641 O_APPEND fix (Desktop >= 2.40.1 / CLI >= 1.5.31). Disk Shield continues protecting against SQLite WAL churn, Windows WPN WAL, and runaway output/storage bloat.`,
     });
   }
 

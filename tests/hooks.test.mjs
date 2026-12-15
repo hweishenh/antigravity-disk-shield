@@ -126,6 +126,23 @@ test('Watchdog catches bloat immediately on invocationNum=1, writes zero bytes w
     );
     assert.deepEqual(cleared, {});
     assert.equal(fs.existsSync(stateFile), false);
+
+    // Finished moderate log (> 120s old, < critical) should NOT emit stale noise
+    const finishedLog = path.join(tasksDir, 'task-2.log');
+    fs.writeFileSync(finishedLog, Buffer.alloc(1.5 * 1024 * 1024, 'y'));
+    const fiveMinAgo = new Date(Date.now() - 5 * 60 * 1000);
+    fs.utimesSync(finishedLog, fiveMinAgo, fiveMinAgo);
+    const quietAfterFinish = runHook(
+      WATCHDOG,
+      {
+        hookEventName: 'PreInvocation',
+        invocationNum: 4,
+        conversationId: convId,
+        artifactDirectoryPath: artifactDir,
+      },
+      { GEMINI_HOME: tmpDir, DISK_SHIELD_WARN_MB: '1' },
+    );
+    assert.deepEqual(quietAfterFinish, {});
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

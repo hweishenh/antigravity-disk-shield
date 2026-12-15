@@ -269,8 +269,8 @@ function cmdCheckBug(flags) {
   const tasks = scanAllTaskLogs(roots);
 
   const statusMap = {
-    affected: 'AFFECTED (<= 2.40.0 — keep Disk Shield active)',
-    unverified: 'UNVERIFIED (> 2.40.0 — check official release notes & verify with `watch` before disabling)',
+    affected: 'AFFECTED (Desktop <= 2.40.0 / CLI <= 1.5.30 — upgrade & keep Disk Shield active)',
+    fixed: 'FIXED UPSTREAM (Desktop >= 2.40.1 / CLI >= 1.5.31 uses incremental O_APPEND)',
     unknown: 'UNKNOWN_VERSION',
   };
 
@@ -282,8 +282,10 @@ function cmdCheckBug(flags) {
     activeRecentTaskLogs: tasks.filter((t) => t.ageSeconds < 120).length,
     recommendation:
       status === 'affected'
-        ? 'Keep Antigravity Disk Shield enabled. Avoid unredirected background daemons and unbounded recursive searches.'
-        : 'Run `disk-shield watch` during a short streaming test command to empirically verify whether task-*.log rewrites grow linearly (O_APPEND) or quadratically (O_TRUNC).',
+        ? 'Upgrade Antigravity to Desktop >= 2.40.1 or CLI >= 1.5.31 and keep Disk Shield hooks enabled.'
+        : status === 'fixed'
+          ? 'Issue #1641 O_TRUNC rewrite bug is fixed in this version. Keep Disk Shield enabled to guard against SQLite .db-wal churn, Windows WPN WAL, noisy background output, and brain/ storage bloat.'
+          : 'Run `disk-shield watch` during a short streaming command to empirically check write behavior.',
   };
 
   if (flags.json) {
